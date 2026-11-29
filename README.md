@@ -187,6 +187,7 @@ GET http://localhost:8000/api/v1/series
 GET http://localhost:8000/api/v1/series/{id}
 GET http://localhost:8000/api/v1/platforms
 GET http://localhost:8000/api/v1/episodes?from=2026-09-06T00:00:00Z&to=2026-09-13T23:59:59Z
+GET http://localhost:8000/api/v1/episodes/before-last-week?timezone=Europe/Vienna
 GET http://localhost:8000/api/v1/episodes/last-week?timezone=Europe/Vienna
 GET http://localhost:8000/api/v1/episodes/current-week?timezone=Europe/Vienna
 GET http://localhost:8000/api/v1/episodes/next-week?platform=rtlplus

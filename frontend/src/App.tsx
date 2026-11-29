@@ -68,10 +68,23 @@ function readSeenEpisodeIds(): string[] {
   return Array.isArray(stored) ? stored.filter((id): id is string => typeof id === "string") : [];
 }
 
-type CalendarWeek = "last" | "current" | "next" | "after-next";
+type CalendarWeek = "before-last" | "last" | "current" | "next" | "after-next";
 type PreviewPreferences = Record<string, boolean>;
 
-const WEEK_OFFSETS: Record<CalendarWeek, number> = { last: -7, current: 0, next: 7, "after-next": 14 };
+const WEEK_OPTIONS: ReadonlyArray<{ value: CalendarWeek; label: string }> = [
+  { value: "before-last", label: "Vorletzte Woche" },
+  { value: "last", label: "Letzte Woche" },
+  { value: "current", label: "Diese Woche *" },
+  { value: "next", label: "Nächste Woche" },
+  { value: "after-next", label: "Übernächste Woche" },
+];
+const WEEK_OFFSETS: Record<CalendarWeek, number> = {
+  "before-last": -14,
+  last: -7,
+  current: 0,
+  next: 7,
+  "after-next": 14,
+};
 
 function weekDays(week: CalendarWeek) {
   const now = new Date();
@@ -85,6 +98,7 @@ function weekDays(week: CalendarWeek) {
 
 const dateKey = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 const dayLabel = new Intl.DateTimeFormat("de-AT", { weekday: "short", day: "numeric", month: "short" });
+const weekRangeLabel = new Intl.DateTimeFormat("de-AT", { day: "numeric", month: "short" });
 const timeLabel = new Intl.DateTimeFormat("de-AT", { hour: "2-digit", minute: "2-digit" });
 
 const SERIES_COLORS = [
@@ -569,8 +583,11 @@ export function App() {
 
   return <main className="app-shell">
     <ApiActivitySpinner />
-    <header className="hero"><p className="eyebrow">EPISODE CALENDAR</p><h1>{week === "last" ? "Was lief letzte Woche?" : week === "next" ? "Was läuft nächste Woche?" : week === "after-next" ? "Was läuft übernächste Woche?" : "Was läuft diese Woche?"}</h1><p className="subtitle">Neue Episoden deiner Serien auf einen Blick. Zukünftige Daten können unvollständig sein.</p></header>
-    <nav className="week-switch" aria-label="Woche"><button className={week === "last" ? "active" : ""} onClick={() => setWeek("last")}>Letzte Woche</button><button className={week === "current" ? "active" : ""} onClick={() => setWeek("current")}>Diese Woche</button><button className={week === "next" ? "active" : ""} onClick={() => setWeek("next")}>Nächste Woche</button><button className={week === "after-next" ? "active" : ""} onClick={() => setWeek("after-next")}>Übernächste Woche</button></nav>
+    <header className="hero"><p className="eyebrow">EPISODE CALENDAR</p><h1>{week === "before-last" ? "Was lief vorletzte Woche?" : week === "last" ? "Was lief letzte Woche?" : week === "next" ? "Was läuft nächste Woche?" : week === "after-next" ? "Was läuft übernächste Woche?" : "Was läuft diese Woche?"}</h1><p className="subtitle">Neue Episoden deiner Serien auf einen Blick. Zukünftige Daten können unvollständig sein.</p></header>
+    <div className="week-switch"><select className={week === "current" ? "week-select week-select-current" : "week-select"} aria-label="Woche" value={week} onChange={(event) => setWeek(event.target.value as CalendarWeek)}>{WEEK_OPTIONS.map((option) => {
+      const optionDays = weekDays(option.value);
+      return <option value={option.value} key={option.value}>{option.label} ({weekRangeLabel.format(optionDays[0])} - {weekRangeLabel.format(optionDays[6])})</option>;
+    })}</select></div>
     <section className="filters" aria-label="Filter"><button className="filter-button" type="button" disabled={!seriesSelectionInitialized} onClick={() => setFilterOpen(true)}>Filter</button><span>{selectedSeriesIds.length} von {series.length} Serien ausgewählt</span><button className="account-button" type="button" onClick={() => setAuthOpen(true)} title={session ? "Konto verwalten" : "Anmelden, um Einstellungen geräteübergreifend zu speichern"}>{session ? "Konto" : "Anmelden"}</button></section>
     {authNotice && <p className="auth-notice">{authNotice}</p>}
     {loading && <p className="status">Kalender wird geladen …</p>}

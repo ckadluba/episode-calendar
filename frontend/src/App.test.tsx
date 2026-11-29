@@ -13,6 +13,7 @@ const platforms = [
 ];
 
 const dayLabel = new Intl.DateTimeFormat("de-AT", { weekday: "short", day: "numeric", month: "short" });
+const weekSelect = () => screen.getByRole("combobox", { name: "Woche" }) as HTMLSelectElement;
 
 function mockApi() {
   vi.stubGlobal(
@@ -65,7 +66,7 @@ describe("App preferences", () => {
 
     render(<App />);
 
-    expect(screen.getByRole("button", { name: "Nächste Woche" })).toHaveClass("active");
+    expect(weekSelect().value).toBe("next");
     await waitFor(() => expect(screen.queryByText("Kalender wird geladen …")).not.toBeInTheDocument());
     expect(fetch).toHaveBeenCalledWith(expect.stringContaining("includePreviews=all"));
     expect(fetch).toHaveBeenCalledWith(expect.stringContaining("includeReleaseHistory=true"));
@@ -74,17 +75,34 @@ describe("App preferences", () => {
   it("supports switching to last week", async () => {
     render(<App />);
 
-    expect(screen.getByRole("button", { name: "Letzte Woche" })).not.toHaveClass("active");
-    fireEvent.click(screen.getByRole("button", { name: "Letzte Woche" }));
-    expect(screen.getByRole("button", { name: "Letzte Woche" })).toHaveClass("active");
+    expect(weekSelect().value).toBe("current");
+    fireEvent.change(weekSelect(), { target: { value: "last" } });
+    expect(weekSelect().value).toBe("last");
     await waitFor(() => expect(screen.queryByText("Kalender wird geladen …")).not.toBeInTheDocument());
     expect(fetch).toHaveBeenCalledWith(expect.stringContaining("/api/v1/episodes/last-week?"));
+  });
+
+  it("supports switching to the week before last", async () => {
+    render(<App />);
+
+    expect(screen.getByRole("option", { name: /^Vorletzte Woche \(\d{1,2}\. \w+\. - \d{1,2}\. \w+\.\)$/ })).toBeInTheDocument();
+    fireEvent.change(weekSelect(), { target: { value: "before-last" } });
+    expect(weekSelect().value).toBe("before-last");
+    expect(screen.getByRole("heading", { name: "Was lief vorletzte Woche?" })).toBeInTheDocument();
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith(expect.stringContaining("/api/v1/episodes/before-last-week?")));
+  });
+
+  it("marks the current week in the dropdown", () => {
+    render(<App />);
+
+    expect(screen.getByRole("option", { name: /^Diese Woche \* \(\d{1,2}\. \w+\. - \d{1,2}\. \w+\.\)$/ })).toBeInTheDocument();
+    expect(weekSelect()).toHaveClass("week-select-current");
   });
 
   it("uses a future-oriented heading for next week", async () => {
     render(<App />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Nächste Woche" }));
+    fireEvent.change(weekSelect(), { target: { value: "next" } });
     expect(screen.getByRole("heading", { name: "Was läuft nächste Woche?" })).toBeInTheDocument();
     expect(screen.getByText(/Neue Episoden deiner Serien.*Zukünftige Daten können unvollständig sein\./)).toBeInTheDocument();
   });
@@ -92,8 +110,8 @@ describe("App preferences", () => {
   it("uses a future-oriented heading for the week after next", async () => {
     render(<App />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Übernächste Woche" }));
-    expect(screen.getByRole("button", { name: "Übernächste Woche" })).toHaveClass("active");
+    fireEvent.change(weekSelect(), { target: { value: "after-next" } });
+    expect(weekSelect().value).toBe("after-next");
     expect(screen.getByRole("heading", { name: "Was läuft übernächste Woche?" })).toBeInTheDocument();
     await waitFor(() => expect(fetch).toHaveBeenCalledWith(expect.stringContaining("/api/v1/episodes/after-next-week?")));
   });
