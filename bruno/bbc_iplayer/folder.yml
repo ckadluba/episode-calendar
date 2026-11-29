@@ -1,0 +1,7 @@
+info:
+  name: bbc_iplayer
+  type: folder
+  seq: 4
+
+request:
+  auth: inherit

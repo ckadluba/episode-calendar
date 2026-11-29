@@ -1,0 +1,49 @@
+info:
+  name: Get Channel Schedule
+  type: http
+  seq: 2
+
+http:
+  method: GET
+  url: https://ibl.api.bbci.co.uk/ibl/v1/channels/bbc_one_london/schedule/2026-11-29?lang=en&rights=web&availability=all
+  headers:
+    - name: Accept
+      value: application/json
+  params:
+    - name: lang
+      value: en
+      type: query
+    - name: rights
+      value: web
+      type: query
+      description: Rights group; the importer uses web
+    - name: availability
+      value: all
+      type: query
+      description: "all includes unavailable broadcasts"
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false
+
+docs: |-
+  Broadcast times (Sendezeiten) for one BBC channel and day, exactly as read by
+  BBCIPlayerProvider._scheduled_episodes(). Change the channel and the YYYY-MM-DD date
+  in the URL; "The Traitors" (PID p0db9b2t, BBC One) aired most recently in January 2026
+  and currently has no upcoming broadcast, so change the date once it returns.
+
+  The endpoint is per channel, not per series: look at `schedule.elements[]` and pick
+  the entries whose `episode.tleo_id` equals the series PID (`p0db9b2t` for The
+  Traitors). `scheduled_start` / `scheduled_end` are the broadcast times;
+  `transmission_start` / `transmission_end` are the actual transmission times. Old
+  dates return 404 - only recent and upcoming schedules are kept.
+
+  The query string is maintained twice on purpose, as in the RTL+ requests:
+
+  - `url` is what actually gets sent; Bruno does not append the `params:` table to it.
+  - `params` feeds the Params table in the UI. Editing a row rewrites the URL, so keep
+    both in sync.
