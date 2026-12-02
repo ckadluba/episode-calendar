@@ -60,6 +60,7 @@ export function AuthDialog({
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [confirmingPasskeyId, setConfirmingPasskeyId] = useState<string | null>(null);
 
   const loadPasskeys = useCallback(async (current: AuthSession) => {
     try {
@@ -78,6 +79,7 @@ export function AuthDialog({
     setError(null);
     setInfo(null);
     setConfirmingDelete(false);
+    setConfirmingPasskeyId(null);
     if (session) void loadPasskeys(session);
   }, [open]); // Reset only when the dialog opens; signing in must not clear the code.
 
@@ -187,6 +189,7 @@ export function AuthDialog({
     try {
       await deletePasskey(session, passkey.credential_id);
       await loadPasskeys(session);
+      setConfirmingPasskeyId(null);
     } catch (cause) {
       setError(errorMessage(cause, "Der Passkey konnte nicht gelöscht werden."));
     } finally {
@@ -272,14 +275,36 @@ export function AuthDialog({
                           : ""}
                       </small>
                     </span>
-                    <button
-                      type="button"
-                      className="link-danger"
-                      disabled={busy}
-                      onClick={() => void removePasskey(passkey)}
-                    >
-                      Entfernen
-                    </button>
+                    {confirmingPasskeyId === passkey.credential_id ? (
+                      <span className="passkey-confirm">
+                        <span className="auth-hint">Wirklich entfernen?</span>
+                        <button
+                          type="button"
+                          className="link-button"
+                          disabled={busy}
+                          onClick={() => setConfirmingPasskeyId(null)}
+                        >
+                          Abbrechen
+                        </button>
+                        <button
+                          type="button"
+                          className="link-danger"
+                          disabled={busy}
+                          onClick={() => void removePasskey(passkey)}
+                        >
+                          Ja, entfernen
+                        </button>
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        className="link-danger"
+                        disabled={busy}
+                        onClick={() => setConfirmingPasskeyId(passkey.credential_id)}
+                      >
+                        Entfernen
+                      </button>
+                    )}
                   </li>
                 ))}
               </ul>
