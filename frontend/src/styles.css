@@ -30,6 +30,12 @@ button, select { font: inherit; }
 .filters .account-button { margin-left: auto; max-width: 280px; padding: 9px 14px; border: 1px solid #334765; border-radius: 8px; background: #18243a; color: #d9e3f0; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .filters .account-button:hover { border-color: #f0c674; color: #f0c674; }
 .auth-notice { margin: -20px 0 32px; color: #ffb4ab; font-size: .85rem; }
+.local-notice { position: fixed; bottom: 16px; left: 50%; z-index: 9; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; width: min(720px, calc(100vw - 32px)); padding: 14px 16px; transform: translateX(-50%); border: 1px solid #334765; border-left: 3px solid #f0c674; border-radius: 12px; background: #18243a; box-shadow: 0 14px 36px rgba(5, 9, 17, .55); }
+.local-notice-text { flex: 1 1 320px; }
+.local-notice strong { display: block; margin-bottom: 4px; color: #d9e3f0; font-size: .9rem; }
+.local-notice p { margin: 0; color: #aebacd; font-size: .82rem; line-height: 1.45; }
+.local-notice .local-notice-hint { margin-top: 4px; color: #8da9d2; }
+.local-notice-actions { display: flex; gap: 8px; margin-left: auto; }
 .auth-dialog { width: min(480px, 100%); }
 .auth-dialog .auth-intro { margin: 0 0 18px; }
 .auth-dialog .auth-form { display: grid; gap: 14px; margin: 0 0 16px; }
@@ -52,6 +58,8 @@ button, select { font: inherit; }
 .auth-dialog .passkey-list { display: grid; gap: 8px; margin: 0 0 16px; padding: 0; list-style: none; }
 .auth-dialog .passkey-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 10px; border: 1px solid #334765; border-radius: 8px; background: #101a2c; font-size: .8rem; }
 .auth-dialog .passkey-list small { display: block; color: #72819a; font-size: .72rem; }
+.auth-dialog .passkey-confirm { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 8px; }
+.auth-dialog .passkey-confirm .auth-hint { color: #aebacd; font-size: .72rem; }
 .auth-dialog .recovery-notice { display: grid; gap: 6px; margin: 12px 0; padding: 10px 12px; border: 1px solid #3f6d4c; border-radius: 8px; background: #12241a; }
 .auth-dialog .recovery-notice code { overflow-wrap: anywhere; color: #e8f5e9; font-size: .85rem; }
 .auth-dialog .auth-close { margin-top: 20px; }
@@ -62,4 +70,4 @@ button, select { font: inherit; }
 @keyframes api-activity-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .api-activity-ring { animation-duration: 2s; } }
 @media (max-width: 1050px) { .calendar { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
-@media (max-width: 700px) { .app-shell { padding-top: 32px; }.filters { align-items: stretch; flex-direction: column; }.filters .account-button { margin-left: 0; max-width: none; width: 100%; }.filter-button { width: 100%; }.calendar { display: block; }.day { min-height: auto; margin-bottom: 12px; }.day h2 { font-size: 1.05rem; }.week-switch { width: 100%; }.week-select { width: 100%; } }
+@media (max-width: 700px) { .app-shell { padding-top: 32px; }.filters { align-items: stretch; flex-direction: column; }.filters .account-button { margin-left: 0; max-width: none; width: 100%; }.filter-button { width: 100%; }.calendar { display: block; }.day { min-height: auto; margin-bottom: 12px; }.day h2 { font-size: 1.05rem; }.week-switch { width: 100%; }.week-select { width: 100%; }.local-notice-actions { width: 100%; margin-left: 0; }.local-notice-actions button { flex: 1 1 0; } }

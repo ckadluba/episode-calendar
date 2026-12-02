@@ -428,6 +428,84 @@ describe("seen episodes", () => {
   });
 });
 
+describe("local-only settings notice", () => {
+  afterEach(() => cleanup());
+
+  beforeEach(() => {
+    localStorage.clear();
+    vi.restoreAllMocks();
+    mockApiWithEpisode();
+  });
+
+  const notice = () => screen.queryByRole("status", { name: "Hinweis zu lokalen Einstellungen" });
+
+  it("does not show the notice before a setting changes", async () => {
+    render(<App />);
+
+    await waitFor(() => expect(screen.getByText(/Pilot/)).toBeInTheDocument());
+    expect(notice()).not.toBeInTheDocument();
+  });
+
+  it("explains local-only storage on the first seen change", async () => {
+    render(<App />);
+
+    await waitFor(() => expect(screen.getByText(/Pilot/)).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("checkbox", { name: /gesehen/i }));
+
+    expect(notice()).toHaveTextContent(/Filter und „gesehen“-Markierungen werden ohne Konto nur lokal in diesem Browser gespeichert/);
+    expect(notice()).toHaveTextContent(/nicht auf andere Geräte übertragen/);
+    expect(notice()).toHaveTextContent(/Konto anlegen: „Anmelden“ → „Neuen Passkey erstellen“/);
+    expect(localStorage.getItem("episode-calendar-local-only-notice")).toBe("true");
+  });
+
+  it("shows the notice only once per device", async () => {
+    render(<App />);
+
+    await waitFor(() => expect(screen.getByText(/Pilot/)).toBeInTheDocument());
+    const checkbox = screen.getByRole("checkbox", { name: /gesehen/i });
+    fireEvent.click(checkbox);
+    fireEvent.click(screen.getByRole("button", { name: "Verstanden" }));
+    expect(notice()).not.toBeInTheDocument();
+
+    fireEvent.click(checkbox);
+    expect(notice()).not.toBeInTheDocument();
+  });
+
+  it("opens the account dialog from the notice", async () => {
+    render(<App />);
+
+    await waitFor(() => expect(screen.getByText(/Pilot/)).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("checkbox", { name: /gesehen/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Konto anlegen" }));
+
+    expect(screen.getByRole("dialog", { name: "Anmelden" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Neuen Passkey erstellen" })).toBeInTheDocument();
+  });
+
+  it("shows the notice when a filter change is saved", async () => {
+    mockApi();
+    render(<App />);
+
+    await waitFor(() => expect(screen.getByText("2 von 2 Serien ausgewählt")).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: "Filter" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Testserie" }));
+    fireEvent.click(screen.getByRole("button", { name: "Speichern" }));
+
+    expect(notice()).toBeInTheDocument();
+  });
+
+  it("does not show the notice when saving an unchanged filter", async () => {
+    mockApi();
+    render(<App />);
+
+    await waitFor(() => expect(screen.getByText("2 von 2 Serien ausgewählt")).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: "Filter" }));
+    fireEvent.click(screen.getByRole("button", { name: "Speichern" }));
+
+    expect(notice()).not.toBeInTheDocument();
+  });
+});
+
 describe("episode start labels", () => {
   it("labels first episodes as new series or new seasons", () => {
     expect(episodeStartLabel({ season_number: 1, number: 1 })).toBe("Neue Serie");
@@ -752,6 +830,59 @@ describe("Passkey login", () => {
           ),
         ).toBe(true),
       { timeout: 3000 },
+    );
+  });
+
+  it("does not show the local-only notice for a signed-in user", async () => {
+    mockAuthApi();
+    render(<App />);
+
+    const signIn = await openLogin();
+    fireEvent.click(signIn);
+
+    await waitFor(() => expect(screen.getByRole("button", { name: "Konto" })).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("2 von 2 Serien ausgewählt")).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: "Filter" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Testserie" }));
+    fireEvent.click(screen.getByRole("button", { name: "Speichern" }));
+
+    expect(
+      screen.queryByRole("status", { name: "Hinweis zu lokalen Einstellungen" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("asks before removing a passkey", async () => {
+    const { calls } = mockAuthApi();
+    localStorage.setItem(
+      "episode-calendar-auth-session",
+      JSON.stringify({
+        token: "session-token",
+        expires_at: new Date(Date.now() + 86_400_000).toISOString(),
+        user: { id: "user-1" },
+      }),
+    );
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Konto" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Entfernen" }));
+
+    expect(screen.getByText("Wirklich entfernen?")).toBeInTheDocument();
+    expect(calls.some((call) => call.init?.method === "DELETE")).toBe(false);
+
+    fireEvent.click(screen.getByRole("button", { name: "Abbrechen" }));
+    expect(screen.queryByText("Wirklich entfernen?")).not.toBeInTheDocument();
+    expect(calls.some((call) => call.init?.method === "DELETE")).toBe(false);
+
+    fireEvent.click(screen.getByRole("button", { name: "Entfernen" }));
+    fireEvent.click(screen.getByRole("button", { name: "Ja, entfernen" }));
+
+    await waitFor(() =>
+      expect(
+        calls.some(
+          (call) =>
+            call.init?.method === "DELETE" && call.url.includes("/api/v1/auth/passkeys/"),
+        ),
+      ).toBe(true),
     );
   });
 

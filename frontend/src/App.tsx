@@ -28,6 +28,7 @@ const TIMEZONE = "Europe/Vienna";
 const CACHE_PREFIX = "episode-calendar-cache-v2";
 const PREVIEW_PREFERENCES_KEY = "episode-calendar-preview-preferences";
 const SEEN_EPISODES_KEY = "episode-calendar-seen-episodes";
+const LOCAL_ONLY_NOTICE_KEY = "episode-calendar-local-only-notice";
 
 type CachedValue<T> = { timestamp: number; data: T };
 
@@ -70,6 +71,17 @@ function readSeenEpisodeIds(): string[] {
 
 type CalendarWeek = "before-last" | "last" | "current" | "next" | "after-next";
 type PreviewPreferences = Record<string, boolean>;
+
+function sameSelection(left: string[], right: string[]) {
+  if (left.length !== right.length) return false;
+  const rightIds = new Set(right);
+  return left.every((id) => rightIds.has(id));
+}
+
+function samePreviewPreferences(left: PreviewPreferences, right: PreviewPreferences) {
+  const keys = new Set([...Object.keys(left), ...Object.keys(right)]);
+  return [...keys].every((key) => left[key] === right[key]);
+}
 
 const WEEK_OPTIONS: ReadonlyArray<{ value: CalendarWeek; label: string }> = [
   { value: "before-last", label: "Vorletzte Woche" },
@@ -316,6 +328,7 @@ export function App() {
   const [session, setSession] = useState<AuthSession | null>(() => readSession());
   const [authOpen, setAuthOpen] = useState(false);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
+  const [localOnlyNoticeVisible, setLocalOnlyNoticeVisible] = useState(false);
   const [settingsReady, setSettingsReady] = useState(false);
   const remoteSettingsRef = useRef<UserSettings | null>(null);
   const lastSyncedRef = useRef("");
@@ -330,6 +343,18 @@ export function App() {
     [platforms],
   );
   const seenEpisodes = useMemo(() => new Set(seenEpisodeIds), [seenEpisodeIds]);
+
+  // Explain local-only storage once, the first time a signed-out user changes a
+  // preference. Signed-in users get their settings synchronized instead.
+  const showLocalOnlyNotice = useCallback(() => {
+    if (session || readLocal<boolean>(LOCAL_ONLY_NOTICE_KEY, false)) return;
+    try {
+      localStorage.setItem(LOCAL_ONLY_NOTICE_KEY, JSON.stringify(true));
+    } catch {
+      // The notice still shows for this session if storage is unavailable.
+    }
+    setLocalOnlyNoticeVisible(true);
+  }, [session]);
 
   const applyRemoteSettings = useCallback((data: UserSettings, authoritative: boolean) => {
     if (!authoritative) return;
@@ -565,10 +590,16 @@ export function App() {
     byDay.set(key, [...(byDay.get(key) ?? []), item]);
   });
   const seriesMap = new Map(series.map((item) => [item.id, item]));
-  const hideSeries = (seriesId: string) => setSelectedSeriesIds((current) => current.filter((id) => id !== seriesId));
-  const toggleSeen = (episodeId: string) => setSeenEpisodeIds((current) => current.includes(episodeId)
-    ? current.filter((id) => id !== episodeId)
-    : [...current, episodeId]);
+  const hideSeries = (seriesId: string) => {
+    showLocalOnlyNotice();
+    setSelectedSeriesIds((current) => current.filter((id) => id !== seriesId));
+  };
+  const toggleSeen = (episodeId: string) => {
+    showLocalOnlyNotice();
+    setSeenEpisodeIds((current) => current.includes(episodeId)
+      ? current.filter((id) => id !== episodeId)
+      : [...current, episodeId]);
+  };
   if (filterOpen) return <>
     <ApiActivitySpinner />
     <SeriesFilterPage
@@ -576,7 +607,14 @@ export function App() {
       selectedIds={selectedSeriesIds}
       previewPreferences={previewPreferences}
       previewEnabledPlatforms={previewEnabledPlatforms}
-      onSave={(ids, preferences) => { setSelectedSeriesIds(ids); setPreviewPreferences(preferences); setFilterOpen(false); }}
+      onSave={(ids, preferences) => {
+        if (!sameSelection(ids, selectedSeriesIds) || !samePreviewPreferences(preferences, previewPreferences)) {
+          showLocalOnlyNotice();
+        }
+        setSelectedSeriesIds(ids);
+        setPreviewPreferences(preferences);
+        setFilterOpen(false);
+      }}
       onDiscard={() => setFilterOpen(false)}
     />
   </>;
@@ -589,6 +627,17 @@ export function App() {
       return <option value={option.value} key={option.value}>{option.label} ({weekRangeLabel.format(optionDays[0])} - {weekRangeLabel.format(optionDays[6])})</option>;
     })}</select></div>
     <section className="filters" aria-label="Filter"><button className="filter-button" type="button" disabled={!seriesSelectionInitialized} onClick={() => setFilterOpen(true)}>Filter</button><span>{selectedSeriesIds.length} von {series.length} Serien ausgewählt</span><button className="account-button" type="button" onClick={() => setAuthOpen(true)} title={session ? "Konto verwalten" : "Anmelden, um Einstellungen geräteübergreifend zu speichern"}>{session ? "Konto" : "Anmelden"}</button></section>
+    {localOnlyNoticeVisible && !session && <aside className="local-notice" role="status" aria-label="Hinweis zu lokalen Einstellungen">
+      <div className="local-notice-text">
+        <strong>Ohne Konto nur auf diesem Gerät</strong>
+        <p>Filter und „gesehen“-Markierungen werden ohne Konto nur lokal in diesem Browser gespeichert und nicht auf andere Geräte übertragen.</p>
+        <p className="local-notice-hint">Konto anlegen: „Anmelden“ → „Neuen Passkey erstellen“.</p>
+      </div>
+      <div className="local-notice-actions">
+        <button className="primary-button" type="button" onClick={() => setAuthOpen(true)}>Konto anlegen</button>
+        <button className="secondary-button" type="button" onClick={() => setLocalOnlyNoticeVisible(false)}>Verstanden</button>
+      </div>
+    </aside>}
     {authNotice && <p className="auth-notice">{authNotice}</p>}
     {loading && <p className="status">Kalender wird geladen …</p>}
     {error && <p className="status error">{error}<br /><small>Prüfe, ob die API unter {API_URL} läuft.</small></p>}
