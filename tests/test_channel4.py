@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -100,6 +100,50 @@ def test_scheduled_only_episode_carries_its_duration() -> None:
     scheduled_episode = result.seasons[0].episodes[1]
     assert scheduled_episode.external_id == "78327-099"
     assert scheduled_episode.duration_minutes == 76
+
+
+def announced_payload(date_label: str = "Watch new episode from Fri 18 Dec") -> dict:
+    data = payload()
+    data["brandData"]["brand"]["episodes"].append(
+        {
+            "seriesNumber": 8,
+            "episodeNumber": 8,
+            "programmeId": "78327-008",
+            "fullTitle": "Series 8 Episode 8",
+            "description": "The best moments of Series 8",
+            "dateLabel": date_label,
+            "hrefLink": None,
+        }
+    )
+    return data
+
+
+def test_parses_channel4_announcement_date_without_year() -> None:
+    result = Channel4Provider._normalize(
+        "demo",
+        announced_payload(),
+        reference_time=datetime(2026, 12, 3, tzinfo=UTC),
+    )
+
+    episode = result.seasons[0].episodes[1]
+    release = episode.releases[0]
+    assert episode.external_id == "78327-008"
+    assert release.release_type is ReleaseType.STREAMING
+    assert release.release_at == datetime(2026, 12, 18, tzinfo=ZoneInfo("Europe/London"))
+    assert release.url is None
+    assert release.date_from_api is True
+    assert release.placeholder is False
+
+
+def test_infers_next_year_for_channel4_announcement() -> None:
+    result = Channel4Provider._normalize(
+        "demo",
+        announced_payload("Watch new episode from Fri 1 Jan"),
+        reference_time=datetime(2026, 12, 30, tzinfo=UTC),
+    )
+
+    release = result.seasons[0].episodes[1].releases[0]
+    assert release.release_at == datetime(2027, 1, 1, tzinfo=ZoneInfo("Europe/London"))
 
 
 def test_rejects_missing_brand_data() -> None:

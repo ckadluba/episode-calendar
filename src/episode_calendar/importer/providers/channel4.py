@@ -29,6 +29,14 @@ _DATE_RE = re.compile(
     r"(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})",
     re.IGNORECASE,
 )
+# Channel 4 lists announced but not yet published episodes as "Watch new episode
+# from Fri 18 Dec". The label omits the year, so its handling stays specific to this
+# adapter and must not be generalized into the shared provider behavior.
+_ANNOUNCED_DATE_RE = re.compile(
+    r"Watch new episode from\s+(Mon|Tue|Wed|Thu|Fri|Sat|Sun)\s+"
+    r"(\d{1,2})\s+([A-Za-z]+)",
+    re.IGNORECASE,
+)
 _SERIES_EPISODE_RE = re.compile(r"\(S(\d+)\s+Ep(\d+)", re.IGNORECASE)
 _INITIAL_DATA_RE = re.compile(
     r'<script[^>]+id="initialData"[^>]*>var initialData = (.*?);?</script>', re.DOTALL
@@ -58,6 +66,15 @@ _MONTHS = {
     "november": 11,
     "dec": 12,
     "december": 12,
+}
+_WEEKDAYS = {
+    "mon": 0,
+    "tue": 1,
+    "wed": 2,
+    "thu": 3,
+    "fri": 4,
+    "sat": 5,
+    "sun": 6,
 }
 
 
@@ -148,6 +165,7 @@ class Channel4Provider:
         payload: Any,
         *,
         scheduled_releases: dict[str, tuple[_ScheduledProgramme, ...]] | None = None,
+        reference_time: datetime | None = None,
     ) -> NormalizedSeries:
         brand_data = payload.get("brandData") if isinstance(payload, dict) else None
         brand = brand_data.get("brand") if isinstance(brand_data, dict) else None
@@ -171,7 +189,7 @@ class Channel4Provider:
                 continue
             if not isinstance(episode_id, str) or not episode_id:
                 raise Channel4MalformedResponseError("Channel 4 episode lacks programmeId")
-            release = cls._release(raw)
+            release = cls._release(raw, reference_time=reference_time)
             releases_by_id = {}
             if release is not None:
                 releases_by_id[release.external_id] = release
@@ -237,18 +255,32 @@ class Channel4Provider:
         return minutes
 
     @staticmethod
-    def _release(raw: dict[str, Any]) -> NormalizedEpisodeRelease | None:
+    def _release(
+        raw: dict[str, Any], *, reference_time: datetime | None = None
+    ) -> NormalizedEpisodeRelease | None:
         label = raw.get("dateLabel")
         if not isinstance(label, str):
             return None
         match = _DATE_RE.search(label)
-        if not match:
-            return None
-        day, month_name, year = match.groups()
-        month = _MONTHS.get(month_name.lower())
-        if month is None:
-            return None
-        release_at = datetime(int(year), month, int(day), tzinfo=ZoneInfo("Europe/London"))
+        if match is not None:
+            day, month_name, year = match.groups()
+            month = _MONTHS.get(month_name.lower())
+            if month is None:
+                return None
+            release_at = datetime(int(year), month, int(day), tzinfo=ZoneInfo("Europe/London"))
+        else:
+            # Channel 4-specific: announced but not yet published episodes use a
+            # year-less "Watch new episode from ..." label. Resolve that date instead
+            # of falling back to the import time as if the episode had no date.
+            announced = _ANNOUNCED_DATE_RE.search(label)
+            if announced is None:
+                return None
+            release_at = Channel4Provider._announced_release_at(
+                announced,
+                reference_time or datetime.now(ZoneInfo("Europe/London")),
+            )
+            if release_at is None:
+                return None
         href = raw.get("hrefLink")
         url = f"https://www.channel4.com{href}" if isinstance(href, str) else None
         return NormalizedEpisodeRelease(
@@ -256,6 +288,40 @@ class Channel4Provider:
             release_type=ReleaseType.STREAMING,
             release_at=release_at,
             url=url,
+        )
+
+    @staticmethod
+    def _announced_release_at(match: re.Match[str], reference_time: datetime) -> datetime | None:
+        """Resolve Channel 4's year-less "Watch new episode from ..." label.
+
+        This is adapter-local special handling, not shared provider behavior. The
+        weekday validates the inferred year across a December/January boundary, and
+        the occurrence closest to the import date wins so a still-listed past
+        announcement is not moved into the following year.
+        """
+
+        weekday_name, day_text, month_name = match.groups()
+        month = _MONTHS.get(month_name.lower())
+        weekday = _WEEKDAYS.get(weekday_name.lower())
+        if month is None or weekday is None:
+            return None
+        today = reference_time.astimezone(ZoneInfo("Europe/London")).date()
+        candidates: list[date] = []
+        for year in (today.year - 1, today.year, today.year + 1):
+            try:
+                candidate = date(year, month, int(day_text))
+            except ValueError:
+                continue
+            if candidate.weekday() == weekday:
+                candidates.append(candidate)
+        if not candidates:
+            return None
+        release_date = min(candidates, key=lambda candidate: abs((candidate - today).days))
+        return datetime(
+            release_date.year,
+            release_date.month,
+            release_date.day,
+            tzinfo=ZoneInfo("Europe/London"),
         )
 
     async def _fetch_scheduled_releases(

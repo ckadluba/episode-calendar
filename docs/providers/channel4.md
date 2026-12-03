@@ -19,9 +19,12 @@ configured `id` is the brand web-safe slug (e.g. `taskmaster`). See the
   ascending (`channel4.py:167`, `channel4.py:221`).
 - **Episode id is the `programmeId`** (required, else malformed) and is reused as the streaming
   release `external_id` (`channel4.py:169`, `channel4.py:255`).
-- **Catalogue date** is parsed from the HTML-ish `dateLabel` ("First shown: ...") and set to
-  **midnight `Europe/London`**. A missing or unparseable `dateLabel` falls back to a
-  `first_seen_release()` placeholder (`channel4.py:241`, `channel4.py:176`).
+- **Catalogue date** is parsed from the HTML-ish `dateLabel` and set to **midnight
+  `Europe/London`**. `First shown: ...` supplies the year directly. The **Channel 4-specific**
+  announcement form `Watch new episode from Fri 18 Dec` omits it, so the adapter infers the year
+  from the labelled weekday (closest occurrence around the import date) instead of treating the
+  episode as undated. A missing or otherwise unparseable `dateLabel` falls back to a
+  `first_seen_release()` placeholder (`channel4.py:257`, `channel4.py:200`).
 - **Duration** comes from the catalogue `durationLabel` (e.g. `47 mins`) with a `durationSeconds`
   fallback; a schedule-injected episode without a catalogue match carries the TV-guide's own
   `durationSeconds`. All are normalized to whole minutes (`channel4.py:233`, `channel4.py:84`,
