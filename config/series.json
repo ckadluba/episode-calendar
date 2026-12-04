@@ -16,6 +16,7 @@
         {"id": "forsthaus-rampensau"},
         {"id": "forsthaus-rampensau-germany"},
         {"id": "good-luck-guys"},
+        {"id": "in-the-dark-wer-uebersteht-die-nacht"},
         {"id": "leiwand-laestern-mit-luis-und-lev"},
         {"id": "match-in-paradise"},
         {"id": "match-my-ex"},
@@ -69,17 +70,17 @@
       "hasPrereleases": false,
       "series": [
         {"id": "b01mnrhk", "comment": "Celebrity Antiques Road Trip"},
-        {"id": "m002mt0m", "comment": "The Celebrity Apprentice"},
         {"id": "p03bv3t8", "comment": "Celebrity Black Ball Final with Steve Davis"},
         {"id": "m001tl4n", "comment": "Celebrity Escape to the Country"},
-        {"id": "m002kjjl", "comment": "The Celebrity Inner Circle"},
         {"id": "b007mtf0", "comment": "Celebrity MasterChef"},
         {"id": "b008pc8h", "comment": "Celebrity Mastermind"},
         {"id": "m001qnk8", "comment": "Celebrity Race Across the World"},
         {"id": "p014pcxx", "comment": "Celebrity Recital"},
+        {"id": "b006m8dq", "comment": "Strictly Come Dancing; scheduled release 2026-09-26"},
+        {"id": "m002mt0m", "comment": "The Celebrity Apprentice"},
+        {"id": "m002kjjl", "comment": "The Celebrity Inner Circle"},
         {"id": "m002csng", "comment": "The Celebrity Traitors"},
         {"id": "m002kksc", "comment": "The Celebrity Traitors: Uncloaked"},
-        {"id": "b006m8dq", "comment": "Strictly Come Dancing; scheduled release 2026-09-26"},
         {"id": "p0db9b2t", "comment": "The Traitors"}
       ]
     },
