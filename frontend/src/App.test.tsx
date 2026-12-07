@@ -13,7 +13,8 @@ const platforms = [
 ];
 
 const dayLabel = new Intl.DateTimeFormat("de-AT", { weekday: "short", day: "numeric", month: "short" });
-const weekSelect = () => screen.getByRole("combobox", { name: "Woche" }) as HTMLSelectElement;
+const WEEK_TEXT = String.raw`\d{1,2}\. \w+\. – \d{1,2}\. \w+\.`;
+const weekSlider = () => screen.getByRole("slider", { name: "Woche" }) as HTMLInputElement;
 
 function mockApi() {
   vi.stubGlobal(
@@ -66,7 +67,8 @@ describe("App preferences", () => {
 
     render(<App />);
 
-    expect(weekSelect().value).toBe("next");
+    expect(weekSlider().value).toBe("3");
+    expect(weekSlider()).toHaveAttribute("aria-valuetext", expect.stringMatching(new RegExp(`^Nächste Woche \\(${WEEK_TEXT}\\)$`)));
     await waitFor(() => expect(screen.queryByText("Kalender wird geladen …")).not.toBeInTheDocument());
     expect(fetch).toHaveBeenCalledWith(expect.stringContaining("includePreviews=all"));
     expect(fetch).toHaveBeenCalledWith(expect.stringContaining("includeReleaseHistory=true"));
@@ -75,34 +77,47 @@ describe("App preferences", () => {
   it("supports switching to last week", async () => {
     render(<App />);
 
-    expect(weekSelect().value).toBe("current");
-    fireEvent.change(weekSelect(), { target: { value: "last" } });
-    expect(weekSelect().value).toBe("last");
+    expect(weekSlider().value).toBe("2");
+    fireEvent.change(weekSlider(), { target: { value: "1" } });
+    expect(weekSlider().value).toBe("1");
+    expect(weekSlider()).toHaveAttribute("aria-valuetext", expect.stringMatching(new RegExp(`^Letzte Woche \\(${WEEK_TEXT}\\)$`)));
+    expect(fetch).not.toHaveBeenCalledWith(expect.stringContaining("/api/v1/episodes/last-week?"));
+    fireEvent.pointerUp(weekSlider());
     await waitFor(() => expect(screen.queryByText("Kalender wird geladen …")).not.toBeInTheDocument());
     expect(fetch).toHaveBeenCalledWith(expect.stringContaining("/api/v1/episodes/last-week?"));
   });
 
-  it("supports switching to the week before last", async () => {
+  it("updates the label while dragging and loads the week on release", () => {
     render(<App />);
 
-    expect(screen.getByRole("option", { name: /^Vorletzte Woche \(\d{1,2}\. \w+\. - \d{1,2}\. \w+\.\)$/ })).toBeInTheDocument();
-    fireEvent.change(weekSelect(), { target: { value: "before-last" } });
-    expect(weekSelect().value).toBe("before-last");
+    expect(screen.getByText("Woche")).toBeInTheDocument();
+    expect(screen.getByText(new RegExp(`^${WEEK_TEXT}$`))).toBeInTheDocument();
+    fireEvent.change(weekSlider(), { target: { value: "0" } });
+    expect(weekSlider()).toHaveAttribute("aria-valuetext", expect.stringMatching(new RegExp(`^Vorletzte Woche \\(${WEEK_TEXT}\\)$`)));
+    // The visible label already shows the dragged-to week, the calendar does not.
+    expect(screen.getByText(new RegExp(`^${WEEK_TEXT}$`))).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Was läuft diese Woche?" })).toBeInTheDocument();
+    expect(fetch).not.toHaveBeenCalledWith(expect.stringContaining("/api/v1/episodes/before-last-week?"));
+    fireEvent.pointerUp(weekSlider());
     expect(screen.getByRole("heading", { name: "Was lief vorletzte Woche?" })).toBeInTheDocument();
-    await waitFor(() => expect(fetch).toHaveBeenCalledWith(expect.stringContaining("/api/v1/episodes/before-last-week?")));
+    expect(fetch).toHaveBeenCalledWith(expect.stringContaining("/api/v1/episodes/before-last-week?"));
   });
 
-  it("marks the current week in the dropdown", () => {
+  it("marks the current week on the slider", () => {
     render(<App />);
 
-    expect(screen.getByRole("option", { name: /^Diese Woche \* \(\d{1,2}\. \w+\. - \d{1,2}\. \w+\.\)$/ })).toBeInTheDocument();
-    expect(weekSelect()).toHaveClass("week-select-current");
+    expect(weekSlider()).toHaveAttribute("aria-valuetext", expect.stringMatching(new RegExp(`^Diese Woche \\(${WEEK_TEXT}\\)$`)));
+    expect(weekSlider().closest(".week-switch")).toHaveClass("week-switch-current");
+    expect(screen.getByText("diese")).toHaveClass("week-tick-current", "week-tick-active");
+    expect(screen.getByText("vorletzte")).toBeInTheDocument();
+    expect(screen.getByText("übernächste")).toBeInTheDocument();
   });
 
   it("uses a future-oriented heading for next week", async () => {
     render(<App />);
 
-    fireEvent.change(weekSelect(), { target: { value: "next" } });
+    fireEvent.change(weekSlider(), { target: { value: "3" } });
+    fireEvent.pointerUp(weekSlider());
     expect(screen.getByRole("heading", { name: "Was läuft nächste Woche?" })).toBeInTheDocument();
     expect(screen.getByText(/Neue Episoden deiner Serien.*Zukünftige Daten können unvollständig sein\./)).toBeInTheDocument();
   });
@@ -110,8 +125,9 @@ describe("App preferences", () => {
   it("uses a future-oriented heading for the week after next", async () => {
     render(<App />);
 
-    fireEvent.change(weekSelect(), { target: { value: "after-next" } });
-    expect(weekSelect().value).toBe("after-next");
+    fireEvent.change(weekSlider(), { target: { value: "4" } });
+    expect(weekSlider().value).toBe("4");
+    fireEvent.pointerUp(weekSlider());
     expect(screen.getByRole("heading", { name: "Was läuft übernächste Woche?" })).toBeInTheDocument();
     await waitFor(() => expect(fetch).toHaveBeenCalledWith(expect.stringContaining("/api/v1/episodes/after-next-week?")));
   });
