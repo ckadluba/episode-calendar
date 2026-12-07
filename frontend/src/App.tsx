@@ -83,12 +83,12 @@ function samePreviewPreferences(left: PreviewPreferences, right: PreviewPreferen
   return [...keys].every((key) => left[key] === right[key]);
 }
 
-const WEEK_OPTIONS: ReadonlyArray<{ value: CalendarWeek; label: string }> = [
-  { value: "before-last", label: "Vorletzte Woche" },
-  { value: "last", label: "Letzte Woche" },
-  { value: "current", label: "Diese Woche *" },
-  { value: "next", label: "Nächste Woche" },
-  { value: "after-next", label: "Übernächste Woche" },
+const WEEK_OPTIONS: ReadonlyArray<{ value: CalendarWeek; label: string; tick: string }> = [
+  { value: "before-last", label: "Vorletzte Woche", tick: "vorletzte" },
+  { value: "last", label: "Letzte Woche", tick: "letzte" },
+  { value: "current", label: "Diese Woche", tick: "diese" },
+  { value: "next", label: "Nächste Woche", tick: "nächste" },
+  { value: "after-next", label: "Übernächste Woche", tick: "übernächste" },
 ];
 const WEEK_OFFSETS: Record<CalendarWeek, number> = {
   "before-last": -14,
@@ -112,6 +112,50 @@ const dateKey = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() 
 const dayLabel = new Intl.DateTimeFormat("de-AT", { weekday: "short", day: "numeric", month: "short" });
 const weekRangeLabel = new Intl.DateTimeFormat("de-AT", { day: "numeric", month: "short" });
 const timeLabel = new Intl.DateTimeFormat("de-AT", { hour: "2-digit", minute: "2-digit" });
+
+function weekRangeText(week: CalendarWeek) {
+  const days = weekDays(week);
+  return `${weekRangeLabel.format(days[0])} – ${weekRangeLabel.format(days[6])}`;
+}
+
+function WeekSlider({ week, onChange, onCommit }: {
+  week: CalendarWeek;
+  onChange: (week: CalendarWeek) => void;
+  onCommit: (week: CalendarWeek) => void;
+}) {
+  const index = Math.max(0, WEEK_OPTIONS.findIndex((option) => option.value === week));
+  const rangeText = weekRangeText(week);
+  // The label follows the thumb while dragging; the calendar itself only
+  // reloads once the slider is released.
+  const commit = (element: HTMLInputElement) => onCommit(WEEK_OPTIONS[Number(element.value)].value);
+  return <div className={week === "current" ? "week-switch week-switch-current" : "week-switch"}>
+    <div className="week-switch-label">
+      <strong>Woche</strong>
+      <span>{rangeText}</span>
+    </div>
+    <input
+      className="week-slider"
+      type="range"
+      min={0}
+      max={WEEK_OPTIONS.length - 1}
+      step={1}
+      value={index}
+      aria-label="Woche"
+      aria-valuetext={`${WEEK_OPTIONS[index].label} (${rangeText})`}
+      onChange={(event) => onChange(WEEK_OPTIONS[Number(event.target.value)].value)}
+      onPointerUp={(event) => commit(event.currentTarget)}
+      onPointerCancel={(event) => commit(event.currentTarget)}
+      onKeyUp={(event) => commit(event.currentTarget)}
+      onBlur={(event) => commit(event.currentTarget)}
+    />
+    <div className="week-ticks" aria-hidden="true">
+      {WEEK_OPTIONS.map((tickOption, tickIndex) => <span
+        key={tickOption.value}
+        className={`week-tick${tickIndex === index ? " week-tick-active" : ""}${tickOption.value === "current" ? " week-tick-current" : ""}`}
+      >{tickOption.tick}</span>)}
+    </div>
+  </div>;
+}
 
 const SERIES_COLORS = [
   "#f0c674", "#78c6e8", "#d98bd8", "#8bd49c", "#f28f8f", "#b6a0f5", "#f5a96b", "#74d4c3",
@@ -313,6 +357,7 @@ function SeriesFilterPage({ series, selectedIds, previewPreferences, previewEnab
 
 export function App() {
   const [week, setWeek] = useState<CalendarWeek>(() => readLocal<CalendarWeek>("episode-calendar-week", "current"));
+  const [loadedWeek, setLoadedWeek] = useState<CalendarWeek>(week);
   const [series, setSeries] = useState<Series[]>([]);
   const [platforms, setPlatforms] = useState<Platform[]>([]);
   const [episodes, setEpisodes] = useState<Episode[]>([]);
@@ -475,7 +520,7 @@ export function App() {
     return () => document.removeEventListener("keydown", closeOnEscape);
   }, [hideCandidate]);
 
-  useEffect(() => { localStorage.setItem("episode-calendar-week", week); }, [week]);
+  useEffect(() => { localStorage.setItem("episode-calendar-week", loadedWeek); }, [loadedWeek]);
   useEffect(() => {
     if (!series.length || !settingsReady || seriesSelectionInitialized) return;
     const saved = readLocal<unknown>("episode-calendar-series-selection", null);
@@ -529,13 +574,14 @@ export function App() {
   useEffect(() => {
     const seriesKey = `${CACHE_PREFIX}:${API_URL}:series`;
     const platformsKey = `${CACHE_PREFIX}:${API_URL}:platforms`;
-    const episodesKey = `${CACHE_PREFIX}:${API_URL}:episodes:${week}:${TIMEZONE}`;
+    const episodesKey = `${CACHE_PREFIX}:${API_URL}:episodes:${loadedWeek}:${TIMEZONE}`;
     const cachedSeries = readCache<Series[]>(seriesKey);
     const cachedPlatforms = readCache<Platform[]>(platformsKey);
     const cachedEpisodes = readCache<Episode[]>(episodesKey);
     if (cachedSeries) setSeries(cachedSeries.data);
     if (cachedPlatforms) setPlatforms(cachedPlatforms.data);
     if (cachedEpisodes) setEpisodes(cachedEpisodes.data);
+    let cancelled = false;
 
     const load = async () => {
       setLoading(!cachedSeries || !cachedEpisodes); setError(null);
@@ -548,11 +594,13 @@ export function App() {
           apiFetch(`${API_URL}/api/v1/platforms`)
             .then(async (response) => (response.ok ? response.json() : []))
             .catch(() => []),
-          apiFetch(`${API_URL}/api/v1/episodes/${week}-week?timezone=${encodeURIComponent(TIMEZONE)}&includePreviews=all&includeReleaseHistory=true`).then(async (response) => {
+          apiFetch(`${API_URL}/api/v1/episodes/${loadedWeek}-week?timezone=${encodeURIComponent(TIMEZONE)}&includePreviews=all&includeReleaseHistory=true`).then(async (response) => {
             if (!response.ok) throw new Error(`Episoden konnten nicht geladen werden (${response.status}).`);
             return response.json();
           }),
         ]);
+        // A slower, older response must not overwrite the currently selected week.
+        if (cancelled) return;
         if (!Array.isArray(seriesResponse) || !Array.isArray(episodeResponse)) throw new Error("Ungültige API-Antwort");
         const platformsList: Platform[] = Array.isArray(platformsResponse) ? platformsResponse : [];
         writeCache(seriesKey, seriesResponse);
@@ -560,14 +608,17 @@ export function App() {
         writeCache(episodesKey, episodeResponse);
         setSeries(seriesResponse); setPlatforms(platformsList); setEpisodes(episodeResponse);
       } catch (cause) {
-        if (!cachedSeries || !cachedEpisodes) setError(cause instanceof Error ? cause.message : "Die API ist nicht erreichbar.");
+        if (!cancelled && (!cachedSeries || !cachedEpisodes)) setError(cause instanceof Error ? cause.message : "Die API ist nicht erreichbar.");
       }
-      finally { setLoading(false); }
+      finally { if (!cancelled) setLoading(false); }
     };
     void load();
-  }, [week]);
+    return () => {
+      cancelled = true;
+    };
+  }, [loadedWeek]);
 
-  const days = weekDays(week);
+  const days = weekDays(loadedWeek);
   const todayKey = dateKey(new Date());
   const weekStart = days[0];
   const weekEnd = new Date(days[days.length - 1]);
@@ -621,11 +672,8 @@ export function App() {
 
   return <main className="app-shell">
     <ApiActivitySpinner />
-    <header className="hero"><p className="eyebrow">EPISODE CALENDAR</p><h1>{week === "before-last" ? "Was lief vorletzte Woche?" : week === "last" ? "Was lief letzte Woche?" : week === "next" ? "Was läuft nächste Woche?" : week === "after-next" ? "Was läuft übernächste Woche?" : "Was läuft diese Woche?"}</h1><p className="subtitle">Neue Episoden deiner Serien auf einen Blick. Zukünftige Daten können unvollständig sein.</p></header>
-    <div className="week-switch"><select className={week === "current" ? "week-select week-select-current" : "week-select"} aria-label="Woche" value={week} onChange={(event) => setWeek(event.target.value as CalendarWeek)}>{WEEK_OPTIONS.map((option) => {
-      const optionDays = weekDays(option.value);
-      return <option value={option.value} key={option.value}>{option.label} ({weekRangeLabel.format(optionDays[0])} - {weekRangeLabel.format(optionDays[6])})</option>;
-    })}</select></div>
+    <header className="hero"><p className="eyebrow">EPISODE CALENDAR</p><h1>{loadedWeek === "before-last" ? "Was lief vorletzte Woche?" : loadedWeek === "last" ? "Was lief letzte Woche?" : loadedWeek === "next" ? "Was läuft nächste Woche?" : loadedWeek === "after-next" ? "Was läuft übernächste Woche?" : "Was läuft diese Woche?"}</h1><p className="subtitle">Neue Episoden deiner Serien auf einen Blick. Zukünftige Daten können unvollständig sein.</p></header>
+    <WeekSlider week={week} onChange={setWeek} onCommit={setLoadedWeek} />
     <section className="filters" aria-label="Filter"><button className="filter-button" type="button" disabled={!seriesSelectionInitialized} onClick={() => setFilterOpen(true)}>Filter</button><span>{selectedSeriesIds.length} von {series.length} Serien ausgewählt</span><button className="account-button" type="button" onClick={() => setAuthOpen(true)} title={session ? "Konto verwalten" : "Anmelden, um Einstellungen geräteübergreifend zu speichern"}>{session ? "Konto" : "Anmelden"}</button></section>
     {localOnlyNoticeVisible && !session && <aside className="local-notice" role="status" aria-label="Hinweis zu lokalen Einstellungen">
       <div className="local-notice-text">
