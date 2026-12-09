@@ -1114,6 +1114,51 @@ async def test_keeps_subscriber_stream_after_airdate_regular() -> None:
     assert result.seasons[0].episodes[0].releases[0].preview is False
 
 
+async def test_marks_simultaneous_subscriber_drop_minutes_after_airdate_as_preview() -> None:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json=series_response(
+                [
+                    season(
+                        "c_1",
+                        4,
+                        [
+                            episode(
+                                "e_1",
+                                1,
+                                "Regular episode",
+                                starts_at="2026-12-08T00:01:00+01:00",
+                                airdate="2026-12-08T00:00:00+01:00",
+                            ),
+                            episode(
+                                "e_2",
+                                2,
+                                "Joyn+ episode dropping at the same time",
+                                starts_at="2026-12-08T00:01:00+01:00",
+                                airdate="2026-12-08T00:00:00+01:00",
+                                markings=["PLUS", "PREMIUM"],
+                            ),
+                        ],
+                    )
+                ]
+            ),
+        )
+
+    client = joyn_client(handler)
+    try:
+        result = await JoynProvider(
+            api_key="test-key",
+            client=client,
+            clock=lambda: datetime(2026, 12, 7, tzinfo=UTC),
+        ).get_series("demo")
+    finally:
+        await client.aclose()
+
+    releases = [episode.releases[0] for episode in result.seasons[0].episodes]
+    assert [release.preview for release in releases] == [False, True]
+
+
 async def test_keeps_subscriber_badge_while_linear_airing_is_ahead() -> None:
     async def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(

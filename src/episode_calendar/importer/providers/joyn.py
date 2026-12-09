@@ -125,6 +125,11 @@ EPG_SLOT_TOLERANCE = timedelta(hours=2)
 # unless the episode's linear airing is still ahead. Mirrors the importer's central
 # two-week preview window.
 PLUS_BADGE_MAX_AGE = timedelta(days=14)
+# Joyn stores a date-only airdate at local midnight while a simultaneous drop lands a
+# minute later, so a PLUS/PREMIUM stream may start just after its airdate without being
+# a late subscriber release. Anything beyond this tolerance is the separate daily
+# subscriber cadence of older seasons and stays regular.
+SIMULTANEOUS_DROP_TOLERANCE = timedelta(hours=1)
 EPG_TIMEZONE = ZoneInfo("Europe/Vienna")
 logger = logging.getLogger(__name__)
 
@@ -587,9 +592,11 @@ class JoynProvider:
         Joyn clears the badge once the episode is regularly available (aired
         episodes carry no marking), so a badge means the drop is a prerelease.
         Such drops store ``startsAt == airdate`` when the episode has no earlier
-        linear slot (4 Elements), so equality counts here. Streams that start
-        after their airdate (the daily subscriber cadence of older seasons) stay
-        regular. A badge counts while its linear airing is still ahead, even when
+        linear slot (4 Elements), and Joyn's date-only airdate at local midnight
+        can make a simultaneous drop start a minute later (Reality Backpackers
+        S4), so a small tolerance counts as the same moment. Streams that start
+        well after their airdate (the daily subscriber cadence of older seasons)
+        stay regular. A badge counts while its linear airing is still ahead, even when
         the drop is older than the two-week window (a season that premieres on TV
         a month later stays a prerelease). A badge Joyn never cleared on an
         already-aired old entry must not turn that entry into a preview, so
@@ -597,7 +604,11 @@ class JoynProvider:
         """
         if not isinstance(markings, list) or not ("PLUS" in markings or "PREMIUM" in markings):
             return False
-        if starts_at is not None and airdate is not None and starts_at > airdate:
+        if (
+            starts_at is not None
+            and airdate is not None
+            and starts_at > airdate + SIMULTANEOUS_DROP_TOLERANCE
+        ):
             return False
         now = self._clock()
         if airdate is not None and airdate > now:
