@@ -1077,7 +1077,7 @@ async def test_marks_subscriber_drop_with_equal_airdate_as_preview() -> None:
     assert result.seasons[0].episodes[0].releases[0].preview is True
 
 
-async def test_keeps_subscriber_stream_after_airdate_regular() -> None:
+async def test_marks_subscriber_badge_as_preview_even_after_airdate() -> None:
     async def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(
             200,
@@ -1111,7 +1111,7 @@ async def test_keeps_subscriber_stream_after_airdate_regular() -> None:
     finally:
         await client.aclose()
 
-    assert result.seasons[0].episodes[0].releases[0].preview is False
+    assert result.seasons[0].episodes[0].releases[0].preview is True
 
 
 async def test_marks_simultaneous_subscriber_drop_minutes_after_airdate_as_preview() -> None:
@@ -1196,7 +1196,7 @@ async def test_keeps_subscriber_badge_while_linear_airing_is_ahead() -> None:
     assert result.seasons[0].episodes[0].releases[0].preview is True
 
 
-async def test_ignores_stale_subscriber_badge() -> None:
+async def test_marks_stale_subscriber_badge_as_preview() -> None:
     async def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(
             200,
@@ -1230,7 +1230,7 @@ async def test_ignores_stale_subscriber_badge() -> None:
     finally:
         await client.aclose()
 
-    assert result.seasons[0].episodes[0].releases[0].preview is False
+    assert result.seasons[0].episodes[0].releases[0].preview is True
 
 
 async def test_parses_optional_end_time() -> None:

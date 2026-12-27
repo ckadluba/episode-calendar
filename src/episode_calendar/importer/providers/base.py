@@ -142,7 +142,12 @@ class NormalizedSeries(BaseModel):
 
 
 class ProviderAdapter(Protocol):
-    """Boundary implemented by each provider-specific API adapter."""
+    """Boundary implemented by each provider-specific API adapter.
+
+    Adapters with exclusively paid/subscription content may set ``paid_only = True`` so
+    the importer keeps their provider-marked ``preview`` flag (the interim paid marker)
+    even when the platform's ``hasPrereleases`` config is false.
+    """
 
     @property
     def slug(self) -> str: ...

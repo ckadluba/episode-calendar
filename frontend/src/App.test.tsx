@@ -200,7 +200,7 @@ describe("App preferences", () => {
 
     await waitFor(() => expect(screen.getByText("2 von 2 Serien ausgewählt")).toBeInTheDocument());
     fireEvent.click(screen.getByRole("button", { name: "Filter" }));
-    const previewCheckbox = screen.getByRole("checkbox", { name: "Vorab-Releases für Joyn.at anzeigen" });
+    const previewCheckbox = screen.getByRole("checkbox", { name: "Joyn+ Releases anzeigen" });
     expect(previewCheckbox).toBeChecked();
     const requestCount = vi.mocked(fetch).mock.calls.length;
     fireEvent.click(previewCheckbox);
@@ -209,6 +209,8 @@ describe("App preferences", () => {
     expect(JSON.parse(localStorage.getItem("episode-calendar-preview-preferences") ?? "null")).toEqual({
       rtlplus: true,
       joyn: false,
+      amazon_prime_de: true,
+      amazon_prime_uk: true,
     });
     expect(vi.mocked(fetch).mock.calls).toHaveLength(requestCount);
   });
@@ -220,7 +222,7 @@ describe("App preferences", () => {
         const data = url.endsWith("/platforms")
           ? [...platforms, { id: "amazon_prime_de", name: "Amazon Prime Video", has_prereleases: false }]
           : url.endsWith("/series")
-          ? [...series, { id: "series-3", title: "Ohne Vorab-Releases", platform: "Amazon Prime Video", platform_id: "amazon_prime_de", description: null }]
+          ? [...series, { id: "series-3", title: "Ohne Abo-Releases", platform: "Amazon Prime Video", platform_id: "amazon_prime_de", description: null }]
           : [];
         return Promise.resolve(new Response(JSON.stringify(data), { status: 200 }));
       }),
@@ -230,8 +232,40 @@ describe("App preferences", () => {
 
     await waitFor(() => expect(screen.getByText("3 von 3 Serien ausgewählt")).toBeInTheDocument());
     fireEvent.click(screen.getByRole("button", { name: "Filter" }));
-    expect(screen.getByRole("checkbox", { name: "Vorab-Releases für Joyn.at anzeigen" })).toBeInTheDocument();
-    expect(screen.queryByRole("checkbox", { name: "Vorab-Releases für Amazon Prime Video anzeigen" })).not.toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: "Joyn+ Releases anzeigen" })).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: "Kostenpflichtige Abo Releases anzeigen (RTL+ Basic/Premium)" })).toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: /Amazon.*Releases anzeigen/ })).not.toBeInTheDocument();
+  });
+
+  it("hardcodes the Amazon paid filter to true and hides its toggle", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string) => {
+        const data = url.endsWith("/platforms")
+          ? [...platforms, { id: "amazon_prime_de", name: "Amazon Prime Video", has_prereleases: true }, { id: "amazon_prime_uk", name: "Amazon Prime UK", has_prereleases: true }]
+          : url.endsWith("/series")
+          ? [...series, { id: "series-3", title: "Prime-Serie", platform: "Amazon Prime Video", platform_id: "amazon_prime_de", description: null }]
+          : [];
+        return Promise.resolve(new Response(JSON.stringify(data), { status: 200 }));
+      }),
+    );
+    localStorage.setItem(
+      "episode-calendar-preview-preferences",
+      JSON.stringify({ rtlplus: true, joyn: false, amazon_prime_de: false, amazon_prime_uk: false }),
+    );
+
+    render(<App />);
+
+    await waitFor(() => expect(screen.getByText("3 von 3 Serien ausgewählt")).toBeInTheDocument());
+    expect(JSON.parse(localStorage.getItem("episode-calendar-preview-preferences") ?? "null")).toEqual({
+      rtlplus: true,
+      joyn: false,
+      amazon_prime_de: true,
+      amazon_prime_uk: true,
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Filter" }));
+    expect(screen.queryByRole("checkbox", { name: /Amazon.*Releases anzeigen/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: "Nur-mit-Abo-Releases anzeigen" })).not.toBeInTheDocument();
   });
 
   it("keeps the series when the hide confirmation is declined", async () => {
@@ -843,6 +877,34 @@ describe("Passkey login", () => {
               call.init?.method === "PUT" &&
               call.url.endsWith("/api/v1/me/settings") &&
               String(call.init.body).includes("series-2"),
+          ),
+        ).toBe(true),
+      { timeout: 3000 },
+    );
+  });
+
+  it("sends the hardcoded Amazon paid filter as true in settings API requests", async () => {
+    const { calls } = mockAuthApi();
+    localStorage.setItem(
+      "episode-calendar-preview-preferences",
+      JSON.stringify({ amazon_prime_de: false, amazon_prime_uk: false }),
+    );
+    render(<App />);
+
+    const signIn = await openLogin();
+    fireEvent.click(signIn);
+
+    await waitFor(
+      () =>
+        expect(
+          calls.some(
+            (call) =>
+              call.init?.method === "PUT" &&
+              call.url.endsWith("/api/v1/me/settings") &&
+              (JSON.parse(String(call.init.body)).data.preview_preferences as Record<string, boolean>)
+                .amazon_prime_de === true &&
+              (JSON.parse(String(call.init.body)).data.preview_preferences as Record<string, boolean>)
+                .amazon_prime_uk === true,
           ),
         ).toBe(true),
       { timeout: 3000 },

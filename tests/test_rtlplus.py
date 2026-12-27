@@ -987,6 +987,55 @@ def test_normalize_assigns_diffusion_date_to_all_undated_catalog_episodes() -> N
         assert episodes[number].releases[0].date_from_api is False
 
 
+def test_normalize_prefers_episode_upload_dates_over_diffusion_date_estimate() -> None:
+    # When the schedule table and weekday block are gone and no diffusion episode
+    # anchor can be derived, the page-level diffusion date identifies only the newest
+    # episode. Per-episode uploadDates must date the other episodes instead of
+    # collapsing the whole season onto the diffusion date.
+    payload = {
+        "entity": {"id": "146442", "metadata": {"title": "Prominent verwandt"}},
+        "seo": {"diffusionDate": 1797894000, "metadata": {"title": "Prominent verwandt 2026"}},
+        "blocks": [
+            {
+                "analytics": {"tealium": {"from": "feature.videos_by_season_by_program"}},
+                "content": {
+                    "title": {"short": "Staffel 1"},
+                    "items": [
+                        {
+                            "itemContent": {
+                                "id": f"clip-{episode_number}",
+                                "title": f"Folge {episode_number}",
+                                "highlight": f"Staffel 1 • Folge {episode_number}",
+                            }
+                        }
+                        for episode_number in (5, 6, 7)
+                    ],
+                },
+            }
+        ],
+    }
+
+    result = RTLPlusProvider._normalize(
+        RTLPlusProvider.__new__(RTLPlusProvider),
+        "146442",
+        [payload],
+        upload_dates={
+            "clip-5": datetime(2026, 12, 8, tzinfo=ZoneInfo("Europe/Vienna")),
+            "clip-6": datetime(2026, 12, 15, tzinfo=ZoneInfo("Europe/Vienna")),
+        },
+    )
+
+    episodes = {episode.number: episode for episode in result.seasons[0].episodes}
+    vienna = ZoneInfo("Europe/Vienna")
+    assert episodes[5].releases[0].release_at == datetime(2026, 12, 8, tzinfo=vienna)
+    assert episodes[6].releases[0].release_at == datetime(2026, 12, 15, tzinfo=vienna)
+    assert episodes[5].releases[0].date_from_api is True
+    assert episodes[6].releases[0].date_from_api is True
+    # Without its own uploadDate an episode still falls back to the derived diffusion date.
+    assert episodes[7].releases[0].release_at == datetime(2026, 12, 22, tzinfo=vienna)
+    assert episodes[7].releases[0].date_from_api is False
+
+
 def test_normalize_anchors_weekly_schedule_to_latest_feed_episode() -> None:
     result = RTLPlusProvider._normalize(
         RTLPlusProvider.__new__(RTLPlusProvider),

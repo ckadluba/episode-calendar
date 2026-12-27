@@ -121,15 +121,6 @@ EPG_PAGE_SIZE = 200
 MAX_EPG_EVENT_DURATION = timedelta(hours=4)
 # Airing times within this window around a known broadcast slot are treated as that slot.
 EPG_SLOT_TOLERANCE = timedelta(hours=2)
-# A PLUS/PREMIUM badge on a drop older than this is an uncleaned catalog leftover,
-# unless the episode's linear airing is still ahead. Mirrors the importer's central
-# two-week preview window.
-PLUS_BADGE_MAX_AGE = timedelta(days=14)
-# Joyn stores a date-only airdate at local midnight while a simultaneous drop lands a
-# minute later, so a PLUS/PREMIUM stream may start just after its airdate without being
-# a late subscriber release. Anything beyond this tolerance is the separate daily
-# subscriber cadence of older seasons and stays regular.
-SIMULTANEOUS_DROP_TOLERANCE = timedelta(hours=1)
 EPG_TIMEZONE = ZoneInfo("Europe/Vienna")
 logger = logging.getLogger(__name__)
 
@@ -584,37 +575,16 @@ class JoynProvider:
         starts_at: datetime | None,
         airdate: datetime | None,
     ) -> bool:
-        """Whether a PLUS/PREMIUM badge marks a still subscriber-only episode.
+        """Whether a PLUS/PREMIUM badge marks a subscriber-only episode.
 
         Only the Joyn+ badge is a prerelease on this platform: the ``PREVIEW``
         marking means "Vor TV" and marks an episode every logged-in account can
-        already watch, so it is deliberately ignored here.
-        Joyn clears the badge once the episode is regularly available (aired
-        episodes carry no marking), so a badge means the drop is a prerelease.
-        Such drops store ``startsAt == airdate`` when the episode has no earlier
-        linear slot (4 Elements), and Joyn's date-only airdate at local midnight
-        can make a simultaneous drop start a minute later (Reality Backpackers
-        S4), so a small tolerance counts as the same moment. Streams that start
-        well after their airdate (the daily subscriber cadence of older seasons)
-        stay regular. A badge counts while its linear airing is still ahead, even when
-        the drop is older than the two-week window (a season that premieres on TV
-        a month later stays a prerelease). A badge Joyn never cleared on an
-        already-aired old entry must not turn that entry into a preview, so
-        otherwise the drop has to be recent.
+        already watch, so it is deliberately ignored here. A PLUS/PREMIUM badge
+        is treated as a prerelease unconditionally, regardless of when the
+        episode dropped or aired.
         """
-        if not isinstance(markings, list) or not ("PLUS" in markings or "PREMIUM" in markings):
-            return False
-        if (
-            starts_at is not None
-            and airdate is not None
-            and starts_at > airdate + SIMULTANEOUS_DROP_TOLERANCE
-        ):
-            return False
-        now = self._clock()
-        if airdate is not None and airdate > now:
-            return True
-        drop = starts_at if starts_at is not None else airdate
-        return drop is None or drop >= now - PLUS_BADGE_MAX_AGE
+        del starts_at, airdate
+        return isinstance(markings, list) and ("PLUS" in markings or "PREMIUM" in markings)
 
     @staticmethod
     def _series_path(identifier: str) -> str:

@@ -43,6 +43,8 @@ def test_normalize_extracts_seasons_episodes_and_release_dates() -> None:
     assert result.seasons[0].episodes[0].duration_minutes == 27
     assert result.seasons[0].episodes[1].duration_minutes is None
     assert result.seasons[0].episodes[0].releases[0].release_at.tzinfo is UTC
+    assert result.seasons[0].episodes[0].releases[0].preview is True
+    assert result.seasons[0].episodes[1].releases[0].preview is True
     assert str(result.seasons[0].episodes[0].releases[0].url) == (
         "https://www.primevideo.com/-/de/detail/ep-1"
     )
@@ -182,6 +184,7 @@ async def test_prime_uk_reuses_detail_api_adapter_with_uk_marketplace() -> None:
 
     assert provider.slug == "amazon_prime_uk"
     assert result.title == "LOL: Last One Laughing UK"
+    assert result.seasons[0].episodes[0].releases[0].preview is True
     assert str(result.seasons[0].episodes[0].releases[0].url) == (
         "https://www.primevideo.com/-/gb/detail/uk-episode-1"
     )
