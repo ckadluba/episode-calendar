@@ -164,8 +164,8 @@ class JoynProvider:
     """
 
     # Joyn marks subscriber-only episodes with PLUS/PREMIUM, so the importer must not
-    # infer a preview from a free "Vor TV" catalogue drop ahead of its linear airing.
-    infers_catalog_previews = False
+    # infer paid content from a free "Vor TV" catalogue drop ahead of its linear airing.
+    infers_catalog_paid = False
 
     _epg_tasks: ClassVar[dict[tuple[str, str, date], asyncio.Task[tuple[_EpgEvent, ...]]]] = {}
 
@@ -506,9 +506,9 @@ class JoynProvider:
         available_until = self._timestamp(episode.get("endsAt"), "episode.endsAt")
         markings = episode.get("markings")
         # Joyn's PREVIEW marking means "Vor TV": the episode is available to every
-        # account before its linear airing. That is not a prerelease, so only a
-        # PLUS/PREMIUM (Joyn+) badge marks a preview on this platform.
-        preview = self._subscriber_preview(markings, starts_at, airdate)
+        # account before its linear airing. That is not paid content, so only a
+        # PLUS/PREMIUM (Joyn+) badge marks a paid release on this platform.
+        paid = self._subscriber_paid(markings, starts_at, airdate)
         path = episode.get("path")
         url = self._episode_url(path)
         video = episode.get("video")
@@ -529,7 +529,7 @@ class JoynProvider:
                     release_at=starts_at,
                     available_until=available_until,
                     url=url,
-                    preview=preview,
+                    paid=paid,
                 )
             )
             if airdate is not None and airdate != starts_at:
@@ -550,7 +550,7 @@ class JoynProvider:
                     release_at=airdate,
                     available_until=available_until,
                     url=url,
-                    preview=preview,
+                    paid=paid,
                 )
             )
         else:
@@ -569,7 +569,7 @@ class JoynProvider:
         except ValidationError as exc:
             raise JoynMalformedResponseError("episode did not match the normalized model") from exc
 
-    def _subscriber_preview(
+    def _subscriber_paid(
         self,
         markings: Any,
         starts_at: datetime | None,
@@ -577,10 +577,10 @@ class JoynProvider:
     ) -> bool:
         """Whether a PLUS/PREMIUM badge marks a subscriber-only episode.
 
-        Only the Joyn+ badge is a prerelease on this platform: the ``PREVIEW``
+        Only the Joyn+ badge marks paid content on this platform: the ``PREVIEW``
         marking means "Vor TV" and marks an episode every logged-in account can
         already watch, so it is deliberately ignored here. A PLUS/PREMIUM badge
-        is treated as a prerelease unconditionally, regardless of when the
+        is treated as paid unconditionally, regardless of when the
         episode dropped or aired.
         """
         del starts_at, airdate

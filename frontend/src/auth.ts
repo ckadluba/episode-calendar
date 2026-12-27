@@ -17,7 +17,7 @@ export type PasskeyInfo = {
 export type SeriesSelection = { selected: string[]; known: string[] };
 export type UserSettings = {
   series_selection: SeriesSelection;
-  preview_preferences: Record<string, boolean>;
+  paid_preferences: Record<string, boolean>;
   seen_episode_ids: string[];
 };
 export type SettingsSnapshot = {
@@ -42,7 +42,7 @@ export class ApiError extends Error {
 export function emptySettings(): UserSettings {
   return {
     series_selection: { selected: [], known: [] },
-    preview_preferences: {},
+    paid_preferences: {},
     seen_episode_ids: [],
   };
 }

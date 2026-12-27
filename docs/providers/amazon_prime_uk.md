@@ -6,8 +6,8 @@ Video title ID (an ASIN or `amzn1.dv.gti...`).
 
 ## Specialties and deviations
 
-- **Paid-only (interim `preview` marker).** Inherited from the DE adapter: every streaming release
-  is emitted with `preview=true`; the frontend always includes these releases and hides the paid
+- **Paid-only (`paid=true`).** Inherited from the DE adapter: every streaming release
+  is emitted with `paid=true`; the frontend always includes these releases and hides the paid
   toggle for Amazon platforms (see `frontend/src/App.tsx`).
 - **Only class attributes are overridden**: `provider_slug="amazon_prime_uk"`,
   `provider_label="Amazon Prime UK"`, the base-url/timeout settings, and `marketplace="gb"`

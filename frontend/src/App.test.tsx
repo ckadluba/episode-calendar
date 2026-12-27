@@ -46,7 +46,7 @@ function mockApiWithEpisode() {
             duration_minutes: 47,
             platform: "RTL+",
             platform_id: "rtlplus",
-            releases: [{ release_type: "streaming", release_at: new Date().toISOString(), url: "https://example.test/1", preview: false }],
+            releases: [{ release_type: "streaming", release_at: new Date().toISOString(), url: "https://example.test/1", paid: false }],
           }];
       return Promise.resolve(new Response(JSON.stringify(data), { status: 200 }));
     }),
@@ -70,7 +70,7 @@ describe("App preferences", () => {
     expect(weekSlider().value).toBe("3");
     expect(weekSlider()).toHaveAttribute("aria-valuetext", expect.stringMatching(new RegExp(`^Nächste Woche \\(${WEEK_TEXT}\\)$`)));
     await waitFor(() => expect(screen.queryByText("Kalender wird geladen …")).not.toBeInTheDocument());
-    expect(fetch).toHaveBeenCalledWith(expect.stringContaining("includePreviews=all"));
+    expect(fetch).toHaveBeenCalledWith(expect.stringContaining("includePaid=all"));
     expect(fetch).toHaveBeenCalledWith(expect.stringContaining("includeReleaseHistory=true"));
   });
 
@@ -195,18 +195,18 @@ describe("App preferences", () => {
     expect(screen.getByRole("checkbox", { name: "Andere Serie" })).toBeChecked();
   });
 
-  it("persists the preview setting next to a provider", async () => {
+  it("persists the paid setting next to a provider", async () => {
     render(<App />);
 
     await waitFor(() => expect(screen.getByText("2 von 2 Serien ausgewählt")).toBeInTheDocument());
     fireEvent.click(screen.getByRole("button", { name: "Filter" }));
-    const previewCheckbox = screen.getByRole("checkbox", { name: "Joyn+ Releases anzeigen" });
-    expect(previewCheckbox).toBeChecked();
+    const paidCheckbox = screen.getByRole("checkbox", { name: "Joyn+ Releases anzeigen" });
+    expect(paidCheckbox).toBeChecked();
     const requestCount = vi.mocked(fetch).mock.calls.length;
-    fireEvent.click(previewCheckbox);
+    fireEvent.click(paidCheckbox);
     fireEvent.click(screen.getByRole("button", { name: "Speichern" }));
 
-    expect(JSON.parse(localStorage.getItem("episode-calendar-preview-preferences") ?? "null")).toEqual({
+    expect(JSON.parse(localStorage.getItem("episode-calendar-paid-preferences") ?? "null")).toEqual({
       rtlplus: true,
       joyn: false,
       amazon_prime_de: true,
@@ -215,7 +215,7 @@ describe("App preferences", () => {
     expect(vi.mocked(fetch).mock.calls).toHaveLength(requestCount);
   });
 
-  it("hides the preview checkbox for providers without previews", async () => {
+  it("hides the paid checkbox for providers without paid releases", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn((url: string) => {
@@ -250,14 +250,14 @@ describe("App preferences", () => {
       }),
     );
     localStorage.setItem(
-      "episode-calendar-preview-preferences",
+      "episode-calendar-paid-preferences",
       JSON.stringify({ rtlplus: true, joyn: false, amazon_prime_de: false, amazon_prime_uk: false }),
     );
 
     render(<App />);
 
     await waitFor(() => expect(screen.getByText("3 von 3 Serien ausgewählt")).toBeInTheDocument());
-    expect(JSON.parse(localStorage.getItem("episode-calendar-preview-preferences") ?? "null")).toEqual({
+    expect(JSON.parse(localStorage.getItem("episode-calendar-paid-preferences") ?? "null")).toEqual({
       rtlplus: true,
       joyn: false,
       amazon_prime_de: true,
@@ -359,11 +359,11 @@ describe("App preferences", () => {
 
   it("renders cached API data without waiting for the network", () => {
     localStorage.setItem(
-      "episode-calendar-cache-v2:http://localhost:8000:series",
+      "episode-calendar-cache-v3:http://localhost:8000:series",
       JSON.stringify({ timestamp: Date.now(), data: series }),
     );
     localStorage.setItem(
-      "episode-calendar-cache-v2:http://localhost:8000:episodes:current:Europe/Vienna",
+      "episode-calendar-cache-v3:http://localhost:8000:episodes:current:Europe/Vienna",
       JSON.stringify({ timestamp: Date.now(), data: [] }),
     );
     vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(new Response("[]", { status: 200 }))));
@@ -372,6 +372,33 @@ describe("App preferences", () => {
 
     expect(screen.getByRole("button", { name: "Filter" })).toBeInTheDocument();
     expect(screen.queryByText("Kalender wird geladen …")).not.toBeInTheDocument();
+  });
+
+  it("migrates legacy paid preferences and drops old release caches", async () => {
+    localStorage.setItem(
+      "episode-calendar-preview-preferences",
+      JSON.stringify({ joyn: false, rtlplus: true }),
+    );
+    localStorage.setItem(
+      "episode-calendar-cache-v2:http://localhost:8000:episodes:current:Europe/Vienna",
+      JSON.stringify({ timestamp: Date.now(), data: [{ preview: true }] }),
+    );
+
+    render(<App />);
+
+    await waitFor(() => expect(screen.getByText("2 von 2 Serien ausgewählt")).toBeInTheDocument());
+    expect(JSON.parse(localStorage.getItem("episode-calendar-paid-preferences") ?? "null")).toEqual({
+      rtlplus: true,
+      joyn: false,
+      amazon_prime_de: true,
+      amazon_prime_uk: true,
+    });
+    expect(localStorage.getItem("episode-calendar-preview-preferences")).toBeNull();
+    expect(
+      localStorage.getItem(
+        "episode-calendar-cache-v2:http://localhost:8000:episodes:current:Europe/Vienna",
+      ),
+    ).toBeNull();
   });
 });
 
@@ -580,42 +607,42 @@ describe("calendar releases", () => {
   });
 
   it("shows exactly one preferred release per episode", () => {
-    const preview = { release_type: "streaming", release_at: "2026-09-28T18:00:00Z", url: "https://example.test/preview", preview: true };
-    const regular = { release_type: "streaming", release_at: "2026-10-01T18:00:00Z", url: "https://example.test/regular", preview: false };
-    const tv = { release_type: "tv_broadcast", release_at: "2026-10-02T18:00:00Z", url: null, preview: false };
+    const paid = { release_type: "streaming", release_at: "2026-09-28T18:00:00Z", url: "https://example.test/paid", paid: true };
+    const regular = { release_type: "streaming", release_at: "2026-10-01T18:00:00Z", url: "https://example.test/regular", paid: false };
+    const tv = { release_type: "tv_broadcast", release_at: "2026-10-02T18:00:00Z", url: null, paid: false };
 
-    expect(selectCalendarRelease(episodeWithReleases([preview, regular, tv]), true)).toBe(preview);
-    expect(selectCalendarRelease(episodeWithReleases([preview, regular, tv]), false)).toBe(regular);
-    expect(selectCalendarRelease(episodeWithReleases([preview, tv]), true)).toBe(preview);
-    expect(selectCalendarRelease(episodeWithReleases([preview]), false)).toBeNull();
-    expect(selectCalendarRelease(episodeWithReleases([preview]), true)).toBe(preview);
+    expect(selectCalendarRelease(episodeWithReleases([paid, regular, tv]), true)).toBe(paid);
+    expect(selectCalendarRelease(episodeWithReleases([paid, regular, tv]), false)).toBe(regular);
+    expect(selectCalendarRelease(episodeWithReleases([paid, tv]), true)).toBe(paid);
+    expect(selectCalendarRelease(episodeWithReleases([paid]), false)).toBeNull();
+    expect(selectCalendarRelease(episodeWithReleases([paid]), true)).toBe(paid);
     expect(selectCalendarRelease(episodeWithReleases([tv]), false)).toBe(tv);
   });
 
   it("does not show the same episode again on its later TV release date", () => {
-    const preview = { release_type: "streaming", release_at: "2026-09-29T22:00:00Z", url: "https://example.test/preview", preview: true };
-    const tv = { release_type: "tv_broadcast", release_at: "2026-10-06T20:35:00Z", url: null, preview: false };
+    const paid = { release_type: "streaming", release_at: "2026-09-29T22:00:00Z", url: "https://example.test/paid", paid: true };
+    const tv = { release_type: "tv_broadcast", release_at: "2026-10-06T20:35:00Z", url: null, paid: false };
     const from = new Date("2026-10-05T00:00:00+02:00");
     const to = new Date("2026-10-12T00:00:00+02:00");
 
-    expect(selectCalendarRelease(episodeWithReleases([preview, tv]), true, from, to)).toBeNull();
-    expect(selectCalendarRelease(episodeWithReleases([preview, tv]), true, new Date("2026-09-28T00:00:00Z"), from)).toBe(preview);
-    expect(selectCalendarRelease(episodeWithReleases([preview, tv]), false, from, to)).toBe(tv);
+    expect(selectCalendarRelease(episodeWithReleases([paid, tv]), true, from, to)).toBeNull();
+    expect(selectCalendarRelease(episodeWithReleases([paid, tv]), true, new Date("2026-09-28T00:00:00Z"), from)).toBe(paid);
+    expect(selectCalendarRelease(episodeWithReleases([paid, tv]), false, from, to)).toBe(tv);
   });
 
-  it("uses the later TV date when a week-earlier catalog release is a preview", () => {
-    const preview = { release_type: "streaming", release_at: "2026-10-06T22:00:00Z", url: "https://example.test/preview", preview: true };
-    const tv = { release_type: "tv_broadcast", release_at: "2026-10-13T18:15:00Z", url: null, preview: false };
-    const episode = episodeWithReleases([preview, tv]);
+  it("uses the later TV date when a week-earlier catalog release is paid", () => {
+    const paid = { release_type: "streaming", release_at: "2026-10-06T22:00:00Z", url: "https://example.test/paid", paid: true };
+    const tv = { release_type: "tv_broadcast", release_at: "2026-10-13T18:15:00Z", url: null, paid: false };
+    const episode = episodeWithReleases([paid, tv]);
 
-    expect(selectCalendarRelease(episode, true, new Date("2026-10-05T00:00:00Z"), new Date("2026-10-12T00:00:00Z"))).toBe(preview);
+    expect(selectCalendarRelease(episode, true, new Date("2026-10-05T00:00:00Z"), new Date("2026-10-12T00:00:00Z"))).toBe(paid);
     expect(selectCalendarRelease(episode, false, new Date("2026-10-05T00:00:00Z"), new Date("2026-10-12T00:00:00Z"))).toBeNull();
     expect(selectCalendarRelease(episode, false, new Date("2026-10-12T00:00:00Z"), new Date("2026-10-19T00:00:00Z"))).toBe(tv);
   });
 
   it("keeps the TV premiere instead of a later streaming placeholder", () => {
-    const streaming = { release_type: "streaming", release_at: "2026-10-13T22:00:00Z", url: "https://plus.rtl.de/demo", preview: false };
-    const tv = { release_type: "tv_broadcast", release_at: "2026-10-07T18:15:00Z", url: null, preview: false };
+    const streaming = { release_type: "streaming", release_at: "2026-10-13T22:00:00Z", url: "https://plus.rtl.de/demo", paid: false };
+    const tv = { release_type: "tv_broadcast", release_at: "2026-10-07T18:15:00Z", url: null, paid: false };
     const episode = episodeWithReleases([streaming, tv]);
 
     expect(selectCalendarRelease(episode, true, new Date("2026-10-05T00:00:00Z"), new Date("2026-10-12T00:00:00Z"))).toBe(tv);
@@ -624,8 +651,8 @@ describe("calendar releases", () => {
   });
 
   it("lets a later streaming release win for platforms without prereleases", () => {
-    const streaming = { release_type: "streaming", release_at: "2026-10-13T22:00:00Z", url: "https://ardmediathek.de/demo", preview: false };
-    const tv = { release_type: "tv_broadcast", release_at: "2026-10-07T18:15:00Z", url: null, preview: false };
+    const streaming = { release_type: "streaming", release_at: "2026-10-13T22:00:00Z", url: "https://ardmediathek.de/demo", paid: false };
+    const tv = { release_type: "tv_broadcast", release_at: "2026-10-07T18:15:00Z", url: null, paid: false };
     const episode = episodeWithReleases([streaming, tv]);
 
     expect(selectCalendarRelease(episode, true, new Date("2026-10-12T00:00:00Z"), new Date("2026-10-19T00:00:00Z"), false)).toBe(streaming);
@@ -645,8 +672,8 @@ describe("calendar releases", () => {
       platform: "ARD Mediathek",
       platform_id: "ardmediathek",
       releases: [
-        { release_type: "streaming", release_at: "2026-09-28T18:00:00Z", url: null, preview: false },
-        { release_type: "tv_broadcast", release_at: "2026-10-01T17:15:00Z", url: null, preview: false },
+        { release_type: "streaming", release_at: "2026-09-28T18:00:00Z", url: null, paid: false },
+        { release_type: "tv_broadcast", release_at: "2026-10-01T17:15:00Z", url: null, paid: false },
       ],
     };
 
@@ -676,7 +703,7 @@ describe("calendar releases", () => {
         platform_id: "test",
         releases: [],
       },
-      release: { release_type: "streaming", release_at: releaseAt, url: null, preview: false },
+      release: { release_type: "streaming", release_at: releaseAt, url: null, paid: false },
     });
     const items = [
       makeItem("later-time", "series-2", "2026-10-01T10:01:00Z", 1, 1),
@@ -766,7 +793,7 @@ describe("Passkey login", () => {
     const emptySnapshot = {
       data: {
         series_selection: { selected: [], known: [] },
-        preview_preferences: {},
+        paid_preferences: {},
         seen_episode_ids: [],
       },
       version: 0,
@@ -886,7 +913,7 @@ describe("Passkey login", () => {
   it("sends the hardcoded Amazon paid filter as true in settings API requests", async () => {
     const { calls } = mockAuthApi();
     localStorage.setItem(
-      "episode-calendar-preview-preferences",
+      "episode-calendar-paid-preferences",
       JSON.stringify({ amazon_prime_de: false, amazon_prime_uk: false }),
     );
     render(<App />);
@@ -901,9 +928,9 @@ describe("Passkey login", () => {
             (call) =>
               call.init?.method === "PUT" &&
               call.url.endsWith("/api/v1/me/settings") &&
-              (JSON.parse(String(call.init.body)).data.preview_preferences as Record<string, boolean>)
+              (JSON.parse(String(call.init.body)).data.paid_preferences as Record<string, boolean>)
                 .amazon_prime_de === true &&
-              (JSON.parse(String(call.init.body)).data.preview_preferences as Record<string, boolean>)
+              (JSON.parse(String(call.init.body)).data.paid_preferences as Record<string, boolean>)
                 .amazon_prime_uk === true,
           ),
         ).toBe(true),

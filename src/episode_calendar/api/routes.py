@@ -23,8 +23,8 @@ router = APIRouter(prefix="/api/v1")
 DEFAULT_TIMEZONE = "Europe/Vienna"
 
 
-def _parse_include_previews(value: str) -> frozenset[str] | None:
-    """Parse preview platforms; ``None`` means previews are enabled everywhere."""
+def _parse_include_paid(value: str) -> frozenset[str] | None:
+    """Parse paid platforms; ``None`` means paid releases are enabled everywhere."""
 
     normalized = value.strip().casefold()
     if normalized in {"all", "true"}:
@@ -35,20 +35,20 @@ def _parse_include_previews(value: str) -> frozenset[str] | None:
     if not platforms:
         raise HTTPException(
             status_code=422,
-            detail="includePreviews must be all, false, or a comma-separated platform list",
+            detail="includePaid must be all, false, or a comma-separated platform list",
         )
     return platforms
 
 
-def _preview_filter(platforms: frozenset[str] | None):
+def _paid_filter(platforms: frozenset[str] | None):
     if platforms is None:
         return True
     if not platforms:
-        return EpisodeRelease.preview.is_(False)
+        return EpisodeRelease.paid.is_(False)
     return or_(
-        EpisodeRelease.preview.is_(False),
+        EpisodeRelease.paid.is_(False),
         and_(
-            EpisodeRelease.preview.is_(True),
+            EpisodeRelease.paid.is_(True),
             EpisodeRelease.provider.has(Provider.slug.in_(platforms)),
         ),
     )
@@ -57,12 +57,12 @@ def _preview_filter(platforms: frozenset[str] | None):
 def _select_release(
     releases: list[EpisodeRelease], *, has_prereleases: bool = True
 ) -> EpisodeRelease | None:
-    """Select the canonical release while keeping previews ahead of TV fallbacks.
+    """Select the canonical release while keeping paid releases ahead of TV fallbacks.
 
-    A later TV listing must not replace a preview release that was already
+    A later TV listing must not replace a paid release that was already
     published by the catalog.  Regular catalog data remains the preferred
-    source; previews are next, and TV broadcasts are only a fallback when no
-    catalog release is available after the preview filter was applied.
+    source; paid releases are next, and TV broadcasts are only a fallback when no
+    catalog release is available after the paid filter was applied.
 
     A regular streaming date that falls *after* the linear premiere is a catalog
     artifact (RTL+ catalog times are prereleases that precede their EPG airing)
@@ -75,8 +75,8 @@ def _select_release(
         return max(items, key=lambda item: item.release_at, default=None)
 
     catalog_releases = [item for item in releases if item.release_type == ReleaseType.STREAMING]
-    regular_catalog_releases = [item for item in catalog_releases if not item.preview]
-    preview_releases = [item for item in catalog_releases if item.preview]
+    regular_catalog_releases = [item for item in catalog_releases if not item.paid]
+    paid_releases = [item for item in catalog_releases if item.paid]
     tv_releases = [item for item in releases if item.release_type == ReleaseType.TV_BROADCAST]
     tv = newest(tv_releases)
     regular = newest(regular_catalog_releases)
@@ -87,7 +87,7 @@ def _select_release(
         and regular.release_at > tv.release_at
     ):
         regular = None
-    return regular or newest(preview_releases) or tv
+    return regular or newest(paid_releases) or tv
 
 
 class SeriesResponse(BaseModel):
@@ -115,7 +115,7 @@ class EpisodeReleaseResponse(BaseModel):
     available_until: datetime | None
     url: str | None
     rerun: bool
-    preview: bool
+    paid: bool
 
 
 class EpisodeResponse(BaseModel):
@@ -192,7 +192,7 @@ async def list_episodes(
     series: uuid.UUID | None = None,
     platform: str | None = None,
     include_reruns: bool = Query(default=False, alias="includeReruns"),  # noqa: B008
-    include_previews: str = Query(default="all", alias="includePreviews"),  # noqa: B008
+    include_paid: str = Query(default="all", alias="includePaid"),  # noqa: B008
     include_release_history: bool = Query(  # noqa: B008
         default=False, alias="includeReleaseHistory"
     ),
@@ -201,7 +201,7 @@ async def list_episodes(
     for value, name in ((from_, "from"), (to, "to")):
         if value is not None and (value.tzinfo is None or value.utcoffset() is None):
             raise HTTPException(status_code=422, detail=f"{name} must be timezone-aware")
-    preview_platforms = _parse_include_previews(include_previews)
+    paid_platforms = _parse_include_paid(include_paid)
     statement = (
         select(Episode, Season.series_id, Season.number, Series.external_id, Provider.slug)
         .join(Episode.season)
@@ -212,13 +212,13 @@ async def list_episodes(
     )
     if not include_reruns:
         statement = statement.where(EpisodeRelease.rerun.is_(False))
-    statement = statement.where(_preview_filter(preview_platforms))
+    statement = statement.where(_paid_filter(paid_platforms))
     if series is not None:
         statement = statement.where(Season.series_id == series)
     if platform is not None:
         statement = statement.where(Series.provider.has(Provider.slug == platform))
     if from_ is not None or to is not None:
-        window_conditions = [_preview_filter(preview_platforms)]
+        window_conditions = [_paid_filter(paid_platforms)]
         if not include_reruns:
             window_conditions.append(EpisodeRelease.rerun.is_(False))
         if from_ is not None:
@@ -244,11 +244,7 @@ async def list_episodes(
             item
             for item in episode.releases
             if (include_reruns or not item.rerun)
-            and (
-                not item.preview
-                or preview_platforms is None
-                or item.provider.slug in preview_platforms
-            )
+            and (not item.paid or paid_platforms is None or item.provider.slug in paid_platforms)
         ]
         if not include_release_history and releases:
             selected_release = _select_release(
@@ -301,7 +297,7 @@ async def list_current_week_episodes(
     platform: str | None = None,
     timezone: str = DEFAULT_TIMEZONE,
     include_reruns: bool = Query(default=False, alias="includeReruns"),  # noqa: B008
-    include_previews: str = Query(default="all", alias="includePreviews"),  # noqa: B008
+    include_paid: str = Query(default="all", alias="includePaid"),  # noqa: B008
     include_release_history: bool = Query(  # noqa: B008
         default=False, alias="includeReleaseHistory"
     ),
@@ -314,7 +310,7 @@ async def list_current_week_episodes(
         series=series,
         platform=platform,
         include_reruns=include_reruns,
-        include_previews=include_previews,
+        include_paid=include_paid,
         include_release_history=include_release_history,
         session=session,
     )
@@ -326,7 +322,7 @@ async def list_before_last_week_episodes(
     platform: str | None = None,
     timezone: str = DEFAULT_TIMEZONE,
     include_reruns: bool = Query(default=False, alias="includeReruns"),  # noqa: B008
-    include_previews: str = Query(default="all", alias="includePreviews"),  # noqa: B008
+    include_paid: str = Query(default="all", alias="includePaid"),  # noqa: B008
     include_release_history: bool = Query(  # noqa: B008
         default=False, alias="includeReleaseHistory"
     ),
@@ -339,7 +335,7 @@ async def list_before_last_week_episodes(
         series=series,
         platform=platform,
         include_reruns=include_reruns,
-        include_previews=include_previews,
+        include_paid=include_paid,
         include_release_history=include_release_history,
         session=session,
     )
@@ -351,7 +347,7 @@ async def list_last_week_episodes(
     platform: str | None = None,
     timezone: str = DEFAULT_TIMEZONE,
     include_reruns: bool = Query(default=False, alias="includeReruns"),  # noqa: B008
-    include_previews: str = Query(default="all", alias="includePreviews"),  # noqa: B008
+    include_paid: str = Query(default="all", alias="includePaid"),  # noqa: B008
     include_release_history: bool = Query(  # noqa: B008
         default=False, alias="includeReleaseHistory"
     ),
@@ -364,7 +360,7 @@ async def list_last_week_episodes(
         series=series,
         platform=platform,
         include_reruns=include_reruns,
-        include_previews=include_previews,
+        include_paid=include_paid,
         include_release_history=include_release_history,
         session=session,
     )
@@ -376,7 +372,7 @@ async def list_next_week_episodes(
     platform: str | None = None,
     timezone: str = DEFAULT_TIMEZONE,
     include_reruns: bool = Query(default=False, alias="includeReruns"),  # noqa: B008
-    include_previews: str = Query(default="all", alias="includePreviews"),  # noqa: B008
+    include_paid: str = Query(default="all", alias="includePaid"),  # noqa: B008
     include_release_history: bool = Query(  # noqa: B008
         default=False, alias="includeReleaseHistory"
     ),
@@ -389,7 +385,7 @@ async def list_next_week_episodes(
         series=series,
         platform=platform,
         include_reruns=include_reruns,
-        include_previews=include_previews,
+        include_paid=include_paid,
         include_release_history=include_release_history,
         session=session,
     )
@@ -401,7 +397,7 @@ async def list_after_next_week_episodes(
     platform: str | None = None,
     timezone: str = DEFAULT_TIMEZONE,
     include_reruns: bool = Query(default=False, alias="includeReruns"),  # noqa: B008
-    include_previews: str = Query(default="all", alias="includePreviews"),  # noqa: B008
+    include_paid: str = Query(default="all", alias="includePaid"),  # noqa: B008
     include_release_history: bool = Query(  # noqa: B008
         default=False, alias="includeReleaseHistory"
     ),
@@ -414,7 +410,7 @@ async def list_after_next_week_episodes(
         series=series,
         platform=platform,
         include_reruns=include_reruns,
-        include_previews=include_previews,
+        include_paid=include_paid,
         include_release_history=include_release_history,
         session=session,
     )

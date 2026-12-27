@@ -16,7 +16,7 @@ import {
 
 type Series = { id: string; title: string; platform: string; platform_id: string; description: string | null };
 type Platform = { id: string; name: string; has_prereleases: boolean };
-export type Release = { release_type: string; release_at: string; url: string | null; preview: boolean };
+export type Release = { release_type: string; release_at: string; url: string | null; paid: boolean };
 type Episode = {
   id: string; series_id: string; season_number: number | null; number: number | null;
   title: string; description: string | null; duration_minutes: number | null;
@@ -25,8 +25,10 @@ type Episode = {
 type CalendarItem = { episode: Episode; release: Release };
 
 const TIMEZONE = "Europe/Vienna";
-const CACHE_PREFIX = "episode-calendar-cache-v2";
-const PREVIEW_PREFERENCES_KEY = "episode-calendar-preview-preferences";
+const CACHE_PREFIX = "episode-calendar-cache-v3";
+const LEGACY_CACHE_PREFIX = "episode-calendar-cache-v2";
+const PAID_PREFERENCES_KEY = "episode-calendar-paid-preferences";
+const LEGACY_PAID_PREFERENCES_KEY = "episode-calendar-preview-preferences";
 const SEEN_EPISODES_KEY = "episode-calendar-seen-episodes";
 const LOCAL_ONLY_NOTICE_KEY = "episode-calendar-local-only-notice";
 
@@ -69,11 +71,30 @@ function readSeenEpisodeIds(): string[] {
   return Array.isArray(stored) ? stored.filter((id): id is string => typeof id === "string") : [];
 }
 
+// Carry over settings from before the paid rename; v2 cache entries still use the old
+// release response shape and must not be read after the API response changes.
+function migrateLegacyLocalStorage() {
+  try {
+    const legacyPreferences = localStorage.getItem(LEGACY_PAID_PREFERENCES_KEY);
+    if (legacyPreferences !== null) {
+      if (localStorage.getItem(PAID_PREFERENCES_KEY) === null) {
+        localStorage.setItem(PAID_PREFERENCES_KEY, legacyPreferences);
+      }
+      localStorage.removeItem(LEGACY_PAID_PREFERENCES_KEY);
+    }
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith(LEGACY_CACHE_PREFIX)) localStorage.removeItem(key);
+    }
+  } catch {
+    // Storage is best effort (for example, private browsing may disable it).
+  }
+}
+
 type CalendarWeek = "before-last" | "last" | "current" | "next" | "after-next";
-type PreviewPreferences = Record<string, boolean>;
+type PaidPreferences = Record<string, boolean>;
 
 // Amazon Prime Video only has paid/subscription content: every Amazon release is
-// imported with `preview=true` (the interim paid marker). For amazon_prime_de and
+// imported with `paid=true`. For amazon_prime_de and
 // amazon_prime_uk we therefore hardcode the "Vorab" / paid filter preference to
 // `true` in every settings API request and hide the toggle in the filter UI —
 // otherwise switching off "Vorab" for other platforms would hide all Amazon
@@ -85,7 +106,7 @@ const PAID_FILTER_LABELS: Record<string, string> = {
   rtlplus: "Kostenpflichtige Abo Releases anzeigen (RTL+ Basic/Premium)",
 };
 
-function withForcedPreviewPreferences(preferences: PreviewPreferences): PreviewPreferences {
+function withForcedPaidPreferences(preferences: PaidPreferences): PaidPreferences {
   return {
     ...preferences,
     ...Object.fromEntries([...PAID_ONLY_PLATFORMS].map((platformId) => [platformId, true])),
@@ -98,7 +119,7 @@ function sameSelection(left: string[], right: string[]) {
   return left.every((id) => rightIds.has(id));
 }
 
-function samePreviewPreferences(left: PreviewPreferences, right: PreviewPreferences) {
+function samePaidPreferences(left: PaidPreferences, right: PaidPreferences) {
   const keys = new Set([...Object.keys(left), ...Object.keys(right)]);
   return [...keys].every((key) => left[key] === right[key]);
 }
@@ -199,19 +220,19 @@ export function calendarItems(episodes: Episode[]): CalendarItem[] {
 
 export function selectCalendarRelease(
   episode: Episode,
-  includePreview: boolean,
+  includePaid: boolean,
   from?: Date,
   to?: Date,
   hasPrereleases = true,
 ): Release | null {
   // Select one canonical release for the episode before applying the calendar
-  // window. Otherwise the same episode can appear once as a preview and again
+  // window. Otherwise the same episode can appear once as a paid release and again
   // on its later regular/TV release date in another calendar week.
   const releases = episode.releases;
   const catalogReleases = releases.filter((release) => release.release_type === "streaming");
-  const regularCatalogReleases = catalogReleases.filter((release) => !release.preview);
+  const regularCatalogReleases = catalogReleases.filter((release) => !release.paid);
   const tvReleases = releases.filter((release) => release.release_type === "tv_broadcast");
-  const previewReleases = catalogReleases.filter((release) => release.preview);
+  const paidReleases = catalogReleases.filter((release) => release.paid);
   const newest = (items: Release[]) => items.reduce<Release | null>(
     (latest, release) => !latest || Date.parse(release.release_at) > Date.parse(latest.release_at)
       ? release
@@ -228,7 +249,7 @@ export function selectCalendarRelease(
   const canonical = hasPrereleases && tv && regular && Date.parse(regular.release_at) > Date.parse(tv.release_at)
     ? tv
     : (regular ?? tv);
-  const selected = (includePreview ? newest(previewReleases) : null) ?? canonical;
+  const selected = (includePaid ? newest(paidReleases) : null) ?? canonical;
   if (!selected) return null;
 
   const releaseAt = Date.parse(selected.release_at);
@@ -274,7 +295,7 @@ function EpisodeTile({ episode, release, seriesTitle, color, seen, onToggleSeen,
   const colorStyle = { "--series-color": color } as CSSProperties;
   // A watched episode is dimmed so the calendar keeps the unwatched episodes in focus.
   const className = `episode${startLabel ? " episode-new" : ""}${seen ? " episode-seen" : ""}`;
-  const content = <><div className="episode-header"><div className="episode-time">{timeLabel.format(new Date(release.release_at))}</div><span className={`badge ${episode.platform_id}`}>{episode.platform}</span></div><div><h3><span className="series-dot" style={{ backgroundColor: color }} aria-hidden="true" />{seriesTitle}</h3><p>{episode.season_number ? `S${episode.season_number} · ` : ""}{episode.number ? `E${episode.number} · ` : ""}{episode.title}{episode.duration_minutes ? ` · ${episode.duration_minutes} Min` : ""}</p><div className="episode-badges">{startLabel && <span className="new-badge">{startLabel}</span>}{release.preview && <span className="preview-badge">Nur mit Abo</span>}</div></div></>;
+  const content = <><div className="episode-header"><div className="episode-time">{timeLabel.format(new Date(release.release_at))}</div><span className={`badge ${episode.platform_id}`}>{episode.platform}</span></div><div><h3><span className="series-dot" style={{ backgroundColor: color }} aria-hidden="true" />{seriesTitle}</h3><p>{episode.season_number ? `S${episode.season_number} · ` : ""}{episode.number ? `E${episode.number} · ` : ""}{episode.title}{episode.duration_minutes ? ` · ${episode.duration_minutes} Min` : ""}</p><div className="episode-badges">{startLabel && <span className="new-badge">{startLabel}</span>}{release.paid && <span className="paid-badge">Nur mit Abo</span>}</div></div></>;
   return <article className={className} style={colorStyle}>
     <div className="episode-content">{release.url ? <a className="episode-link" href={release.url} target="_blank" rel="noreferrer">{content}</a> : content}</div>
     <div className="episode-footer">
@@ -292,16 +313,16 @@ function EpisodeTile({ episode, release, seriesTitle, color, seen, onToggleSeen,
   </article>;
 }
 
-function SeriesFilterPage({ series, selectedIds, previewPreferences, previewEnabledPlatforms, onSave, onDiscard }: {
+function SeriesFilterPage({ series, selectedIds, paidPreferences, paidEnabledPlatforms, onSave, onDiscard }: {
   series: Series[];
   selectedIds: string[];
-  previewPreferences: PreviewPreferences;
-  previewEnabledPlatforms: ReadonlySet<string>;
-  onSave: (ids: string[], previewPreferences: PreviewPreferences) => void;
+  paidPreferences: PaidPreferences;
+  paidEnabledPlatforms: ReadonlySet<string>;
+  onSave: (ids: string[], paidPreferences: PaidPreferences) => void;
   onDiscard: () => void;
 }) {
   const [draftIds, setDraftIds] = useState(selectedIds);
-  const [draftPreviewPreferences, setDraftPreviewPreferences] = useState(previewPreferences);
+  const [draftPaidPreferences, setDraftPaidPreferences] = useState(paidPreferences);
   const [query, setQuery] = useState("");
   const normalizedQuery = query.trim().toLocaleLowerCase("de");
   const groups = useMemo(() => {
@@ -352,12 +373,12 @@ function SeriesFilterPage({ series, selectedIds, previewPreferences, previewEnab
             }}
           />
           {group.platform}
-        </label></h2>{previewEnabledPlatforms.has(group.platformId) && <label className="preview-filter-option">
+        </label></h2>{paidEnabledPlatforms.has(group.platformId) && <label className="paid-filter-option">
             <input
               type="checkbox"
               aria-label={PAID_FILTER_LABELS[group.platformId] ?? "Nur-mit-Abo-Releases anzeigen"}
-              checked={draftPreviewPreferences[group.platformId] !== false}
-              onChange={() => setDraftPreviewPreferences((current) => ({ ...current, [group.platformId]: current[group.platformId] === false }))}
+              checked={draftPaidPreferences[group.platformId] !== false}
+              onChange={() => setDraftPaidPreferences((current) => ({ ...current, [group.platformId]: current[group.platformId] === false }))}
             />
             {PAID_FILTER_LABELS[group.platformId] ?? "Nur-mit-Abo-Releases anzeigen"}
           </label>}</div>
@@ -370,19 +391,20 @@ function SeriesFilterPage({ series, selectedIds, previewPreferences, previewEnab
     </section>
     <div className="filter-actions">
       <button className="secondary-button" type="button" onClick={onDiscard}>Verwerfen</button>
-      <button className="primary-button" type="button" onClick={() => onSave(draftIds, draftPreviewPreferences)}>Speichern</button>
+      <button className="primary-button" type="button" onClick={() => onSave(draftIds, draftPaidPreferences)}>Speichern</button>
     </div>
   </main>;
 }
 
 export function App() {
+  migrateLegacyLocalStorage();
   const [week, setWeek] = useState<CalendarWeek>(() => readLocal<CalendarWeek>("episode-calendar-week", "current"));
   const [loadedWeek, setLoadedWeek] = useState<CalendarWeek>(week);
   const [series, setSeries] = useState<Series[]>([]);
   const [platforms, setPlatforms] = useState<Platform[]>([]);
   const [episodes, setEpisodes] = useState<Episode[]>([]);
   const [selectedSeriesIds, setSelectedSeriesIds] = useState<string[]>([]);
-  const [previewPreferences, setPreviewPreferences] = useState<PreviewPreferences>({});
+  const [paidPreferences, setPaidPreferences] = useState<PaidPreferences>({});
   const [seenEpisodeIds, setSeenEpisodeIds] = useState<string[]>(readSeenEpisodeIds);
   const [seriesSelectionInitialized, setSeriesSelectionInitialized] = useState(false);
   const [knownSeriesIds, setKnownSeriesIds] = useState<string[]>([]);
@@ -403,7 +425,7 @@ export function App() {
     () => new Map(platforms.map((platform) => [platform.id, platform.has_prereleases])),
     [platforms],
   );
-  const previewEnabledPlatforms = useMemo(
+  const paidEnabledPlatforms = useMemo(
     () =>
       new Set(
         platforms
@@ -431,7 +453,7 @@ export function App() {
     setSelectedSeriesIds(data.series_selection.selected);
     setKnownSeriesIds(data.series_selection.known);
     setSeriesSelectionInitialized(true);
-    setPreviewPreferences(withForcedPreviewPreferences(data.preview_preferences));
+    setPaidPreferences(withForcedPaidPreferences(data.paid_preferences));
     setSeenEpisodeIds(data.seen_episode_ids);
   }, []);
 
@@ -476,10 +498,10 @@ export function App() {
   const currentSettings = useMemo<UserSettings>(
     () => ({
       series_selection: { selected: selectedSeriesIds, known: knownSeriesIds },
-      preview_preferences: previewPreferences,
+      paid_preferences: paidPreferences,
       seen_episode_ids: seenEpisodeIds,
     }),
-    [knownSeriesIds, previewPreferences, seenEpisodeIds, selectedSeriesIds],
+    [knownSeriesIds, paidPreferences, seenEpisodeIds, selectedSeriesIds],
   );
 
   // Persist changes for signed-in users after a short idle period. On a version
@@ -579,22 +601,22 @@ export function App() {
     if (!series.length || !settingsReady) return;
     const remote = remoteSettingsRef.current;
     const saved = remote && settingsVersionRef.current > 0
-      ? remote.preview_preferences
-      : readLocal<unknown>(PREVIEW_PREFERENCES_KEY, {});
+      ? remote.paid_preferences
+      : readLocal<unknown>(PAID_PREFERENCES_KEY, {});
     const stored = saved && typeof saved === "object" ? saved as Record<string, unknown> : {};
     const platformIds = [
       ...new Set([...series.map((item) => item.platform_id), ...PAID_ONLY_PLATFORMS]),
     ];
-    setPreviewPreferences(withForcedPreviewPreferences(Object.fromEntries(platformIds.map((platformId) => [
+    setPaidPreferences(withForcedPaidPreferences(Object.fromEntries(platformIds.map((platformId) => [
       platformId,
       stored[platformId] !== false,
     ]))));
   }, [series, settingsReady]);
   useEffect(() => {
-    if (Object.keys(previewPreferences).length) {
-      localStorage.setItem(PREVIEW_PREFERENCES_KEY, JSON.stringify(previewPreferences));
+    if (Object.keys(paidPreferences).length) {
+      localStorage.setItem(PAID_PREFERENCES_KEY, JSON.stringify(paidPreferences));
     }
-  }, [previewPreferences]);
+  }, [paidPreferences]);
   useEffect(() => {
     localStorage.setItem(SEEN_EPISODES_KEY, JSON.stringify(seenEpisodeIds));
   }, [seenEpisodeIds]);
@@ -621,7 +643,7 @@ export function App() {
           apiFetch(`${API_URL}/api/v1/platforms`)
             .then(async (response) => (response.ok ? response.json() : []))
             .catch(() => []),
-          apiFetch(`${API_URL}/api/v1/episodes/${loadedWeek}-week?timezone=${encodeURIComponent(TIMEZONE)}&includePreviews=all&includeReleaseHistory=true`).then(async (response) => {
+          apiFetch(`${API_URL}/api/v1/episodes/${loadedWeek}-week?timezone=${encodeURIComponent(TIMEZONE)}&includePaid=all&includeReleaseHistory=true`).then(async (response) => {
             if (!response.ok) throw new Error(`Episoden konnten nicht geladen werden (${response.status}).`);
             return response.json();
           }),
@@ -655,7 +677,7 @@ export function App() {
     .flatMap((episode) => {
       // Amazon paid-only platforms always include their releases (toggle hidden).
       const includePaid = PAID_ONLY_PLATFORMS.has(episode.platform_id)
-        || previewPreferences[episode.platform_id] !== false;
+        || paidPreferences[episode.platform_id] !== false;
       const release = selectCalendarRelease(
         episode,
         includePaid,
@@ -686,14 +708,14 @@ export function App() {
     <SeriesFilterPage
       series={series}
       selectedIds={selectedSeriesIds}
-      previewPreferences={previewPreferences}
-      previewEnabledPlatforms={previewEnabledPlatforms}
+      paidPreferences={paidPreferences}
+      paidEnabledPlatforms={paidEnabledPlatforms}
       onSave={(ids, preferences) => {
-        if (!sameSelection(ids, selectedSeriesIds) || !samePreviewPreferences(preferences, previewPreferences)) {
+        if (!sameSelection(ids, selectedSeriesIds) || !samePaidPreferences(preferences, paidPreferences)) {
           showLocalOnlyNotice();
         }
         setSelectedSeriesIds(ids);
-        setPreviewPreferences(withForcedPreviewPreferences(preferences));
+        setPaidPreferences(withForcedPaidPreferences(preferences));
         setFilterOpen(false);
       }}
       onDiscard={() => setFilterOpen(false)}

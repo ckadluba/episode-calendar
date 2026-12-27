@@ -57,7 +57,7 @@ def test_derive_slots_keeps_weekdays_for_a_weekly_cadence() -> None:
     assert derive_broadcast_slots(season, timezone=VIENNA) == ((2, time(20, 15)),)
 
 
-def test_derive_broadcast_slots_prefers_broadcasts_over_previews() -> None:
+def test_derive_broadcast_slots_prefers_broadcasts_over_paid_releases() -> None:
     season = NormalizedSeason(
         external_id="s",
         number=1,
@@ -74,7 +74,7 @@ def test_derive_broadcast_slots_prefers_broadcasts_over_previews() -> None:
                     NormalizedEpisodeRelease(
                         release_type=ReleaseType.STREAMING,
                         release_at=datetime(2026, 10, 1, tzinfo=VIENNA),
-                        preview=True,
+                        paid=True,
                     ),
                 ),
             ),
@@ -84,7 +84,7 @@ def test_derive_broadcast_slots_prefers_broadcasts_over_previews() -> None:
     assert derive_broadcast_slots(season, timezone=VIENNA) == ((2, time(20, 15)),)
 
 
-def test_derive_broadcast_slots_falls_back_to_non_preview_streaming() -> None:
+def test_derive_broadcast_slots_falls_back_to_free_streaming() -> None:
     season = NormalizedSeason(
         external_id="s",
         number=1,
@@ -347,10 +347,10 @@ def test_merge_epg_premieres_subscriber_only_episodes_in_order() -> None:
     """An unattributable airing cannot repeat an episode without a regular date."""
 
     now = datetime(2026, 10, 19, tzinfo=UTC)
-    preview = NormalizedEpisodeRelease(
+    paid = NormalizedEpisodeRelease(
         release_type=ReleaseType.STREAMING,
         release_at=datetime(2026, 10, 17, tzinfo=VIENNA),
-        preview=True,
+        paid=True,
     )
     series = NormalizedSeries(
         external_id="s",
@@ -360,8 +360,8 @@ def test_merge_epg_premieres_subscriber_only_episodes_in_order() -> None:
                 external_id="s1",
                 number=1,
                 episodes=(
-                    NormalizedEpisode(external_id="e3", number=3, title="e3", releases=(preview,)),
-                    NormalizedEpisode(external_id="e4", number=4, title="e4", releases=(preview,)),
+                    NormalizedEpisode(external_id="e3", number=3, title="e3", releases=(paid,)),
+                    NormalizedEpisode(external_id="e4", number=4, title="e4", releases=(paid,)),
                 ),
             ),
         ),

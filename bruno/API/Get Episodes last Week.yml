@@ -15,7 +15,7 @@ http:
       value: Europe/London
       type: query
       description: "Default: Europe/Vienna"
-    - name: includePreviews
+    - name: includePaid
       value: "false"
       type: query
       description: "Default: true"

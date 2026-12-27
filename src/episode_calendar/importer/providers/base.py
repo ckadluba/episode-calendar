@@ -74,7 +74,7 @@ class NormalizedEpisodeRelease(BaseModel):
     release_at: datetime
     available_until: datetime | None = None
     url: HttpUrl | None = None
-    preview: bool = False
+    paid: bool = False
     rerun: bool = False
     date_from_api: bool = True
     placeholder: bool = False
@@ -98,7 +98,7 @@ def first_seen_release(
     The provider stamps the discovery time and clears ``date_from_api`` so the importer
     keeps the earliest value across re-imports until the linear programme supplies a real
     broadcast date. ``placeholder`` distinguishes this "no date found" case from a date
-    that was merely derived rather than read from the API (for example an RTL+ preview
+    that was merely derived rather than read from the API (for example an RTL+ Auftakt
     anchor), which also clears ``date_from_api`` but is a real date.
     """
 
@@ -145,7 +145,7 @@ class ProviderAdapter(Protocol):
     """Boundary implemented by each provider-specific API adapter.
 
     Adapters with exclusively paid/subscription content may set ``paid_only = True`` so
-    the importer keeps their provider-marked ``preview`` flag (the interim paid marker)
+    the importer keeps their provider-marked ``paid`` flag
     even when the platform's ``hasPrereleases`` config is false.
     """
 

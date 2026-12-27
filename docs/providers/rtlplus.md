@@ -41,8 +41,8 @@
   season is no longer dated with the upcoming cadence (`rtlplus.py:869`, `rtlplus.py:1160`).
 - **Derived "premiere anchor" dates.** For a non-current season, dates are derived as
   `anchor + weeks * episode_number` with `date_from_api=false` — a *derived but real* date, not a
-  placeholder. Anchors come from the JSON-LD `uploadDate` of the "Auftakt von Staffel N" preview
-  clip; a missing preview is warned and skipped (`rtlplus.py:1089`, `rtlplus.py:619`).
+  placeholder. Anchors come from the JSON-LD `uploadDate` of the "Auftakt von Staffel N" clip;
+  a missing clip is warned and skipped (`rtlplus.py:1089`, `rtlplus.py:619`).
 - **Completed-season dates from each episode's `uploadDate`.** A finished season no longer carries
   dates in its catalogue block, but every episode page still publishes the original streaming date.
   When the catalogue, the diffusion episode, and a premiere anchor all yield no date, that
@@ -60,13 +60,13 @@
   from the EPG merge (`rtlplus.py:1110`). Its SEO markdown `_schedule()` parser understands three
   layouts (bold `Folge N` lines, a date table, and an `ab/startet` line expanded to 52 weekly
   episodes).
-- **Paid/subscription marking (`preview` interim).** Episodes whose layout action carries a
+- **Paid/subscription marking.** Episodes whose layout action carries a
   `value_lock.reason == "requireSubscription"` (or a `premium-videos` upsell product/permission) are
-  emitted with `preview=true` as the interim paid marker. Consent-only locks (`requireConsent`) stay
-  free. RTL+ also opts out of central preview inference (`infers_catalog_previews = False`) because
+  emitted with `paid=true`. Consent-only locks (`requireConsent`) stay
+  free. RTL+ also opts out of central paid inference (`infers_catalog_paid = False`) because
   the provider does not expose a reliable "free early drop" signal in the same field.
-- **Inline `preview` marking** (`_mark_previews`): still flags same-day streaming drops that precede
-  the episode's earliest linear premiere as preview/premium drops before the guide merge; the
+- **Inline `paid` marking** (`_mark_paid`): still flags same-day streaming drops that precede
+  the episode's earliest linear premiere as paid drops before the guide merge; the
   subscription lock above is the primary paid signal.
 - **Own EPG source and slots.** The `guidetv` guide is fetched from `now - lookback` (default 21
   days) to `now + 14 days`, paginated, deduped, blocks longer than 4h dropped, and cached per

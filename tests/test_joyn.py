@@ -468,10 +468,10 @@ async def test_prefers_streaming_start_over_linear_airdate() -> None:
     assert releases[0].release_at == datetime(1970, 1, 1, 0, 1, 40, tzinfo=UTC)
     assert releases[1].release_type is ReleaseType.TV_BROADCAST
     assert releases[1].release_at == datetime(1970, 1, 1, 0, 3, 20, tzinfo=UTC)
-    assert releases[0].preview is False
+    assert releases[0].paid is False
 
 
-async def test_does_not_infer_preview_from_release_dates() -> None:
+async def test_does_not_infer_paid_from_release_dates() -> None:
     async def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(
             200,
@@ -502,9 +502,9 @@ async def test_does_not_infer_preview_from_release_dates() -> None:
 
     releases = result.seasons[0].episodes[0].releases
     assert releases[0].release_type is ReleaseType.STREAMING
-    assert releases[0].preview is False
+    assert releases[0].paid is False
     assert releases[1].release_type is ReleaseType.TV_BROADCAST
-    assert releases[1].preview is False
+    assert releases[1].paid is False
 
 
 async def test_epg_off_slot_broadcast_is_attached_as_rerun() -> None:
@@ -958,11 +958,11 @@ async def test_preview_marking_alone_is_not_a_prerelease() -> None:
     finally:
         await client.aclose()
 
-    # Joyn's PREVIEW marking is "Vor TV", available to every account, not a prerelease.
-    assert result.seasons[0].episodes[0].releases[0].preview is False
+    # Joyn's PREVIEW marking is "Vor TV", available to every account, not paid content.
+    assert result.seasons[0].episodes[0].releases[0].paid is False
 
 
-async def test_marks_only_joyn_plus_episodes_as_preview() -> None:
+async def test_marks_only_joyn_plus_episodes_as_paid() -> None:
     async def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(
             200,
@@ -1004,10 +1004,10 @@ async def test_marks_only_joyn_plus_episodes_as_preview() -> None:
     finally:
         await client.aclose()
 
-    assert [item.releases[0].preview for item in result.seasons[0].episodes] == [False, True]
+    assert [item.releases[0].paid for item in result.seasons[0].episodes] == [False, True]
 
 
-async def test_does_not_keep_preview_marking_after_regular_airdate() -> None:
+async def test_does_not_keep_paid_flag_after_regular_airdate() -> None:
     async def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(
             200,
@@ -1037,10 +1037,10 @@ async def test_does_not_keep_preview_marking_after_regular_airdate() -> None:
     finally:
         await client.aclose()
 
-    assert result.seasons[0].episodes[0].releases[0].preview is False
+    assert result.seasons[0].episodes[0].releases[0].paid is False
 
 
-async def test_marks_subscriber_drop_with_equal_airdate_as_preview() -> None:
+async def test_marks_subscriber_drop_with_equal_airdate_as_paid() -> None:
     async def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(
             200,
@@ -1074,10 +1074,10 @@ async def test_marks_subscriber_drop_with_equal_airdate_as_preview() -> None:
     finally:
         await client.aclose()
 
-    assert result.seasons[0].episodes[0].releases[0].preview is True
+    assert result.seasons[0].episodes[0].releases[0].paid is True
 
 
-async def test_marks_subscriber_badge_as_preview_even_after_airdate() -> None:
+async def test_marks_subscriber_badge_as_paid_even_after_airdate() -> None:
     async def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(
             200,
@@ -1111,10 +1111,10 @@ async def test_marks_subscriber_badge_as_preview_even_after_airdate() -> None:
     finally:
         await client.aclose()
 
-    assert result.seasons[0].episodes[0].releases[0].preview is True
+    assert result.seasons[0].episodes[0].releases[0].paid is True
 
 
-async def test_marks_simultaneous_subscriber_drop_minutes_after_airdate_as_preview() -> None:
+async def test_marks_simultaneous_subscriber_drop_minutes_after_airdate_as_paid() -> None:
     async def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(
             200,
@@ -1156,7 +1156,7 @@ async def test_marks_simultaneous_subscriber_drop_minutes_after_airdate_as_previ
         await client.aclose()
 
     releases = [episode.releases[0] for episode in result.seasons[0].episodes]
-    assert [release.preview for release in releases] == [False, True]
+    assert [release.paid for release in releases] == [False, True]
 
 
 async def test_keeps_subscriber_badge_while_linear_airing_is_ahead() -> None:
@@ -1193,10 +1193,10 @@ async def test_keeps_subscriber_badge_while_linear_airing_is_ahead() -> None:
     finally:
         await client.aclose()
 
-    assert result.seasons[0].episodes[0].releases[0].preview is True
+    assert result.seasons[0].episodes[0].releases[0].paid is True
 
 
-async def test_marks_stale_subscriber_badge_as_preview() -> None:
+async def test_marks_stale_subscriber_badge_as_paid() -> None:
     async def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(
             200,
@@ -1230,7 +1230,7 @@ async def test_marks_stale_subscriber_badge_as_preview() -> None:
     finally:
         await client.aclose()
 
-    assert result.seasons[0].episodes[0].releases[0].preview is True
+    assert result.seasons[0].episodes[0].releases[0].paid is True
 
 
 async def test_parses_optional_end_time() -> None:

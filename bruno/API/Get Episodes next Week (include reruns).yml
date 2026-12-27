@@ -19,7 +19,7 @@ http:
       value: "true"
       type: query
       description: "Default: false"
-    - name: includePreviews
+    - name: includePaid
       value: "false"
       type: query
       description: "Default: true"

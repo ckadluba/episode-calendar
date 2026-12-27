@@ -89,7 +89,7 @@ def derive_broadcast_slots(
     """Derive slots from a season's releases.
 
     Real linear broadcasts take precedence; a season catalogued only with on-demand
-    releases (for example an RTL+ style drop) falls back to those non-preview times.
+    releases (for example an RTL+ style drop) falls back to those non-paid release times.
     """
 
     if season is None:
@@ -100,7 +100,7 @@ def derive_broadcast_slots(
         for release in releases
         if release.release_type is ReleaseType.TV_BROADCAST
     ]
-    moments = broadcasts or [release.release_at for release in releases if not release.preview]
+    moments = broadcasts or [release.release_at for release in releases if not release.paid]
     return derive_slots_from_moments(
         moments, timezone=timezone, daily_slot_min_days=daily_slot_min_days
     )
@@ -494,7 +494,7 @@ def merge_epg(
         )
 
     def earliest_subscriber_only(season: NormalizedSeason | None) -> NormalizedEpisode | None:
-        """First numbered episode whose catalogue dates are all previews.
+        """First numbered episode whose catalogue dates are all paid.
 
         Such an episode is not regularly available yet, so an unattributable airing
         of the running season belongs to it rather than to the latest episode.
@@ -509,7 +509,7 @@ def merge_epg(
         for episode in numbered:
             releases = (*episode.releases, *extra_releases.get(episode.external_id, ()))
             dated = [release for release in releases if not release.placeholder]
-            if dated and all(release.preview for release in dated):
+            if dated and all(release.paid for release in dated):
                 return episode
         return None
 
