@@ -13,7 +13,7 @@ const platforms = [
 ];
 
 const dayLabel = new Intl.DateTimeFormat("de-AT", { weekday: "short", day: "numeric", month: "short" });
-const WEEK_TEXT = String.raw`\d{1,2}\. \w+\. – \d{1,2}\. \w+\.`;
+const WEEK_TEXT = String.raw`\d{1,2}\. \S+ – \d{1,2}\. \S+`;
 const weekSlider = () => screen.getByRole("slider", { name: "Woche" }) as HTMLInputElement;
 
 function mockApi() {
