@@ -33,20 +33,14 @@ the [shared provider behavior](README.md) for everything it does *not* document 
 - **Duration** comes from `episode.video.duration` (integer seconds, ISO/text strings handled too),
   normalized to whole minutes; the field is requested with `video { duration }` in both the series
   and season queries (`joyn.py:61`, `joyn.py:88`, `joyn.py:524`).
-- **Preview means Joyn+.** Only a `PLUS`/`PREMIUM` badge marks a still subscriber-only episode as a
-  preview (`joyn.py:520`, `joyn.py:581`, `joyn.py:132`): it counts while `startsAt` is at most an
-  hour after `airdate` — such drops store equality when the episode has no earlier linear slot
-  (4 Elements S1E3/E4), and Joyn's date-only airdate at local midnight makes a simultaneous drop
-  start a minute later (Reality Backpackers S4E2) — and while the linear airing is still ahead or
-  the drop is at most 14 days old, so a season whose TV premiere is a month away keeps its
-  prerelease, while the daily stream-after-air cadence of older subscriber seasons and badges Joyn
-  never cleared stay regular. The `PREVIEW` marking is *not* a
-  prerelease: it means "Vor TV", an episode that every logged-in Joyn account can already watch, so
-  it never sets `preview`. Because that marking is authoritative, Joyn opts out of the importer's
-  central `detect_previews` inference (`infers_catalog_previews = False`, `joyn.py:177`): a free
-  early drop must not become a preview merely because it leads its linear airing by one to two
-  weeks. The Kabel Eins airings are numberless `EpgEntry` rows that only carry the series title, so
-  `merge_epg` attributes them to the running season's preview-only episodes in airing and episode
+- **Preview means Joyn+.** A `PLUS`/`PREMIUM` badge marks an episode as a prerelease,
+  unconditionally, regardless of when it dropped or aired (`joyn.py:581`). The `PREVIEW` marking is
+  *not* a prerelease: it means "Vor TV", an episode that every logged-in Joyn account can already
+  watch, so it never sets `preview`. Because that marking is authoritative, Joyn opts out of the
+  importer's central `detect_previews` inference (`infers_catalog_previews = False`, `joyn.py:177`):
+  a free early drop must not become a preview merely because it leads its linear airing by one to
+  two weeks. The Kabel Eins airings are numberless `EpgEntry` rows that only carry the series title,
+  so `merge_epg` attributes them to the running season's preview-only episodes in airing and episode
   order — 4 Elements S1E3/E4 each get their own 25 October airing as the regular date. The first
   airing after a preview drop is the episode's premiere, so a provider rerun flag on it is cleared
   as well.

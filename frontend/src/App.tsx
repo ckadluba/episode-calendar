@@ -72,6 +72,26 @@ function readSeenEpisodeIds(): string[] {
 type CalendarWeek = "before-last" | "last" | "current" | "next" | "after-next";
 type PreviewPreferences = Record<string, boolean>;
 
+// Amazon Prime Video only has paid/subscription content: every Amazon release is
+// imported with `preview=true` (the interim paid marker). For amazon_prime_de and
+// amazon_prime_uk we therefore hardcode the "Vorab" / paid filter preference to
+// `true` in every settings API request and hide the toggle in the filter UI —
+// otherwise switching off "Vorab" for other platforms would hide all Amazon
+// episodes. Other platforms keep their user-facing paid toggle.
+const PAID_ONLY_PLATFORMS = new Set(["amazon_prime_de", "amazon_prime_uk"]);
+
+const PAID_FILTER_LABELS: Record<string, string> = {
+  joyn: "Joyn+ Releases anzeigen",
+  rtlplus: "Kostenpflichtige Abo Releases anzeigen (RTL+ Basic/Premium)",
+};
+
+function withForcedPreviewPreferences(preferences: PreviewPreferences): PreviewPreferences {
+  return {
+    ...preferences,
+    ...Object.fromEntries([...PAID_ONLY_PLATFORMS].map((platformId) => [platformId, true])),
+  };
+}
+
 function sameSelection(left: string[], right: string[]) {
   if (left.length !== right.length) return false;
   const rightIds = new Set(right);
@@ -254,7 +274,7 @@ function EpisodeTile({ episode, release, seriesTitle, color, seen, onToggleSeen,
   const colorStyle = { "--series-color": color } as CSSProperties;
   // A watched episode is dimmed so the calendar keeps the unwatched episodes in focus.
   const className = `episode${startLabel ? " episode-new" : ""}${seen ? " episode-seen" : ""}`;
-  const content = <><div className="episode-header"><div className="episode-time">{timeLabel.format(new Date(release.release_at))}</div><span className={`badge ${episode.platform_id}`}>{episode.platform}</span></div><div><h3><span className="series-dot" style={{ backgroundColor: color }} aria-hidden="true" />{seriesTitle}</h3><p>{episode.season_number ? `S${episode.season_number} · ` : ""}{episode.number ? `E${episode.number} · ` : ""}{episode.title}{episode.duration_minutes ? ` · ${episode.duration_minutes} Min` : ""}</p><div className="episode-badges">{startLabel && <span className="new-badge">{startLabel}</span>}{release.preview && <span className="preview-badge">Vorab</span>}</div></div></>;
+  const content = <><div className="episode-header"><div className="episode-time">{timeLabel.format(new Date(release.release_at))}</div><span className={`badge ${episode.platform_id}`}>{episode.platform}</span></div><div><h3><span className="series-dot" style={{ backgroundColor: color }} aria-hidden="true" />{seriesTitle}</h3><p>{episode.season_number ? `S${episode.season_number} · ` : ""}{episode.number ? `E${episode.number} · ` : ""}{episode.title}{episode.duration_minutes ? ` · ${episode.duration_minutes} Min` : ""}</p><div className="episode-badges">{startLabel && <span className="new-badge">{startLabel}</span>}{release.preview && <span className="preview-badge">Nur mit Abo</span>}</div></div></>;
   return <article className={className} style={colorStyle}>
     <div className="episode-content">{release.url ? <a className="episode-link" href={release.url} target="_blank" rel="noreferrer">{content}</a> : content}</div>
     <div className="episode-footer">
@@ -335,11 +355,11 @@ function SeriesFilterPage({ series, selectedIds, previewPreferences, previewEnab
         </label></h2>{previewEnabledPlatforms.has(group.platformId) && <label className="preview-filter-option">
             <input
               type="checkbox"
-              aria-label={`Vorab-Releases für ${group.platform} anzeigen`}
+              aria-label={PAID_FILTER_LABELS[group.platformId] ?? "Nur-mit-Abo-Releases anzeigen"}
               checked={draftPreviewPreferences[group.platformId] !== false}
               onChange={() => setDraftPreviewPreferences((current) => ({ ...current, [group.platformId]: current[group.platformId] === false }))}
             />
-            Vorab-Releases anzeigen
+            {PAID_FILTER_LABELS[group.platformId] ?? "Nur-mit-Abo-Releases anzeigen"}
           </label>}</div>
         {group.series.map((item) => <label className="series-filter-option" key={item.id}>
           <input type="checkbox" checked={draftIds.includes(item.id)} onChange={() => toggle(item.id)} />
@@ -384,7 +404,12 @@ export function App() {
     [platforms],
   );
   const previewEnabledPlatforms = useMemo(
-    () => new Set(platforms.filter((platform) => platform.has_prereleases).map((platform) => platform.id)),
+    () =>
+      new Set(
+        platforms
+          .filter((platform) => platform.has_prereleases && !PAID_ONLY_PLATFORMS.has(platform.id))
+          .map((platform) => platform.id),
+      ),
     [platforms],
   );
   const seenEpisodes = useMemo(() => new Set(seenEpisodeIds), [seenEpisodeIds]);
@@ -406,7 +431,7 @@ export function App() {
     setSelectedSeriesIds(data.series_selection.selected);
     setKnownSeriesIds(data.series_selection.known);
     setSeriesSelectionInitialized(true);
-    setPreviewPreferences(data.preview_preferences);
+    setPreviewPreferences(withForcedPreviewPreferences(data.preview_preferences));
     setSeenEpisodeIds(data.seen_episode_ids);
   }, []);
 
@@ -557,11 +582,13 @@ export function App() {
       ? remote.preview_preferences
       : readLocal<unknown>(PREVIEW_PREFERENCES_KEY, {});
     const stored = saved && typeof saved === "object" ? saved as Record<string, unknown> : {};
-    const platformIds = [...new Set(series.map((item) => item.platform_id))];
-    setPreviewPreferences(Object.fromEntries(platformIds.map((platformId) => [
+    const platformIds = [
+      ...new Set([...series.map((item) => item.platform_id), ...PAID_ONLY_PLATFORMS]),
+    ];
+    setPreviewPreferences(withForcedPreviewPreferences(Object.fromEntries(platformIds.map((platformId) => [
       platformId,
       stored[platformId] !== false,
-    ])));
+    ]))));
   }, [series, settingsReady]);
   useEffect(() => {
     if (Object.keys(previewPreferences).length) {
@@ -626,9 +653,12 @@ export function App() {
   const filtered = episodes
     .filter((episode) => selectedSeriesIds.includes(episode.series_id))
     .flatMap((episode) => {
+      // Amazon paid-only platforms always include their releases (toggle hidden).
+      const includePaid = PAID_ONLY_PLATFORMS.has(episode.platform_id)
+        || previewPreferences[episode.platform_id] !== false;
       const release = selectCalendarRelease(
         episode,
-        previewPreferences[episode.platform_id] !== false,
+        includePaid,
         weekStart,
         weekEnd,
         hasPrereleasesByPlatform.get(episode.platform_id) ?? true,
@@ -663,7 +693,7 @@ export function App() {
           showLocalOnlyNotice();
         }
         setSelectedSeriesIds(ids);
-        setPreviewPreferences(preferences);
+        setPreviewPreferences(withForcedPreviewPreferences(preferences));
         setFilterOpen(false);
       }}
       onDiscard={() => setFilterOpen(false)}

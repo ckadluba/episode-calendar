@@ -112,6 +112,148 @@ class DurationProvider:
         )
 
 
+class StreamingAndTvProvider:
+    slug = "joyn"
+
+    def __init__(self, include_tv: bool = True, preview: bool = False) -> None:
+        self._include_tv = include_tv
+        self._preview = preview
+
+    async def fetch_series(self, external_id: str) -> NormalizedSeries:
+        releases = [
+            NormalizedEpisodeRelease(
+                external_id="stream-1",
+                release_type=ReleaseType.STREAMING,
+                release_at=datetime(2026, 9, 6, 18, 30, tzinfo=UTC),
+                url="https://www.joyn.at/episode",
+                preview=self._preview,
+            )
+        ]
+        if self._include_tv:
+            releases.append(
+                NormalizedEpisodeRelease(
+                    external_id="tv-1",
+                    release_type=ReleaseType.TV_BROADCAST,
+                    release_at=datetime(2026, 9, 6, 18, 0, tzinfo=UTC),
+                )
+            )
+        return NormalizedSeries(
+            external_id="joyn-series",
+            title="Demo",
+            seasons=(
+                NormalizedSeason(
+                    external_id="joyn-season",
+                    number=1,
+                    episodes=(
+                        NormalizedEpisode(
+                            external_id="joyn-episode",
+                            number=1,
+                            title="Pilot",
+                            releases=tuple(releases),
+                        ),
+                    ),
+                ),
+            ),
+        )
+
+
+class PlaceholderStreamingAndTvProvider:
+    slug = "joyn"
+
+    async def fetch_series(self, external_id: str) -> NormalizedSeries:
+        return NormalizedSeries(
+            external_id="joyn-series",
+            title="Demo",
+            seasons=(
+                NormalizedSeason(
+                    external_id="joyn-season",
+                    number=1,
+                    episodes=(
+                        NormalizedEpisode(
+                            external_id="joyn-episode",
+                            number=1,
+                            title="Pilot",
+                            releases=(
+                                NormalizedEpisodeRelease(
+                                    release_type=ReleaseType.STREAMING,
+                                    release_at=datetime(2026, 9, 6, 18, 30, tzinfo=UTC),
+                                    url="https://www.joyn.at/episode",
+                                    placeholder=True,
+                                    date_from_api=False,
+                                ),
+                                NormalizedEpisodeRelease(
+                                    release_type=ReleaseType.TV_BROADCAST,
+                                    release_at=datetime(2026, 9, 6, 18, 0, tzinfo=UTC),
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        )
+
+
+async def test_import_drops_tv_release_when_real_catalog_streaming_exists(
+    db_session: AsyncSession,
+) -> None:
+    await import_series(db_session, StreamingAndTvProvider(include_tv=True), "ignored")
+
+    releases = list(await db_session.scalars(select(EpisodeRelease)))
+    assert len(releases) == 1
+    assert releases[0].release_type is ReleaseType.STREAMING
+
+
+async def test_import_drops_tv_release_when_catalog_streaming_is_preview(
+    db_session: AsyncSession,
+) -> None:
+    await import_series(
+        db_session, StreamingAndTvProvider(include_tv=True, preview=True), "ignored"
+    )
+
+    releases = list(await db_session.scalars(select(EpisodeRelease)))
+    assert len(releases) == 1
+    assert releases[0].release_type is ReleaseType.STREAMING
+    assert releases[0].preview is True
+
+
+async def test_import_keeps_tv_release_for_placeholder_only_streaming(
+    db_session: AsyncSession,
+) -> None:
+    await import_series(db_session, PlaceholderStreamingAndTvProvider(), "ignored")
+
+    releases = list(await db_session.scalars(select(EpisodeRelease)))
+    assert {release.release_type for release in releases} == {
+        ReleaseType.STREAMING,
+        ReleaseType.TV_BROADCAST,
+    }
+
+
+async def test_import_removes_existing_tv_release_when_catalog_streaming_arrives(
+    db_session: AsyncSession,
+) -> None:
+    await import_series(db_session, StreamingAndTvProvider(include_tv=True), "ignored")
+    # simulate legacy data: a TV broadcast row still exists
+    episode = await db_session.scalar(select(Episode))
+    provider = await db_session.scalar(select(Provider))
+    assert episode is not None and provider is not None
+    db_session.add(
+        EpisodeRelease(
+            episode_id=episode.id,
+            provider_id=provider.id,
+            external_id="legacy-tv",
+            release_type=ReleaseType.TV_BROADCAST,
+            release_at=datetime(2026, 9, 6, 18, 0, tzinfo=UTC),
+        )
+    )
+    await db_session.commit()
+
+    await import_series(db_session, StreamingAndTvProvider(include_tv=False), "ignored")
+
+    releases = list(await db_session.scalars(select(EpisodeRelease)))
+    assert len(releases) == 1
+    assert releases[0].release_type is ReleaseType.STREAMING
+
+
 async def test_import_persists_and_updates_episode_duration(db_session: AsyncSession) -> None:
     await import_series(db_session, DurationProvider(45), "ignored")
     episode = await db_session.scalar(select(Episode))
@@ -314,9 +456,10 @@ async def test_catalog_preview_and_tv_release_are_not_reruns(
     releases = list(
         await db_session.scalars(select(EpisodeRelease).order_by(EpisodeRelease.release_at))
     )
-    assert len(releases) == 2
-    assert [release.preview for release in releases] == [True, False]
-    assert [release.rerun for release in releases] == [False, False]
+    assert len(releases) == 1
+    assert releases[0].release_type is ReleaseType.STREAMING
+    assert [release.preview for release in releases] == [True]
+    assert [release.rerun for release in releases] == [False]
 
 
 async def test_streaming_before_own_broadcast_is_flagged_as_preview(
@@ -365,9 +508,9 @@ async def test_streaming_before_own_broadcast_is_flagged_as_preview(
     releases = list(
         await db_session.scalars(select(EpisodeRelease).order_by(EpisodeRelease.release_at))
     )
-    assert [release.preview for release in releases] == [True, False]
-    # The catalogue drop is a preview, so its broadcast is the regular airing, not a rerun.
-    assert [release.rerun for release in releases] == [False, False]
+    assert [release.release_type for release in releases] == [ReleaseType.STREAMING]
+    assert [release.preview for release in releases] == [True]
+    assert [release.rerun for release in releases] == [False]
 
 
 async def test_joyn_free_early_drop_is_not_inferred_as_preview(
@@ -418,9 +561,11 @@ async def test_joyn_free_early_drop_is_not_inferred_as_preview(
         await db_session.scalars(select(EpisodeRelease).order_by(EpisodeRelease.release_at))
     )
     # The broadcast is in the future and only nine days after the drop, but Joyn's
-    # "Vor TV" is not a prerelease, so the early drop stays regular.
-    assert [release.preview for release in releases] == [False, False]
-    assert [release.rerun for release in releases] == [False, False]
+    # "Vor TV" is not a prerelease, so the early drop stays regular. The TV broadcast
+    # is dropped because a real catalogue streaming release exists.
+    assert [release.release_type for release in releases] == [ReleaseType.STREAMING]
+    assert [release.preview for release in releases] == [False]
+    assert [release.rerun for release in releases] == [False]
 
 
 async def test_streaming_before_already_aired_broadcast_is_not_a_preview(
@@ -469,10 +614,11 @@ async def test_streaming_before_already_aired_broadcast_is_not_a_preview(
         await db_session.scalars(select(EpisodeRelease).order_by(EpisodeRelease.release_at))
     )
     # The broadcast already aired, so the earlier drop is a regular early release and
-    # must not be flagged as a preview anymore.
-    assert [release.preview for release in releases] == [False, False]
-    # Losing the preview flag must not turn the episode's own premiere into a rerun.
-    assert [release.rerun for release in releases] == [False, False]
+    # must not be flagged as a preview anymore. The TV broadcast is dropped because a
+    # real catalogue streaming release exists.
+    assert [release.release_type for release in releases] == [ReleaseType.STREAMING]
+    assert [release.preview for release in releases] == [False]
+    assert [release.rerun for release in releases] == [False]
 
 
 async def test_first_airing_after_preview_drop_is_the_premiere(
@@ -529,10 +675,11 @@ async def test_first_airing_after_preview_drop_is_the_premiere(
     releases = list(
         await db_session.scalars(select(EpisodeRelease).order_by(EpisodeRelease.release_at))
     )
-    assert [release.preview for release in releases] == [True, False, False]
-    # An airing cannot repeat an episode that has never aired: the first broadcast
-    # after the preview drop is the premiere; the later airing stays a rerun.
-    assert [release.rerun for release in releases] == [False, False, True]
+    # Preview marking is decided before TV suppression; once a real catalogue streaming
+    # release exists, TV broadcasts are dropped.
+    assert [release.release_type for release in releases] == [ReleaseType.STREAMING]
+    assert [release.preview for release in releases] == [True]
+    assert [release.rerun for release in releases] == [False]
 
 
 async def test_known_premiere_keeps_provider_rerun_flags(
@@ -585,10 +732,11 @@ async def test_known_premiere_keeps_provider_rerun_flags(
     releases = list(
         await db_session.scalars(select(EpisodeRelease).order_by(EpisodeRelease.release_at))
     )
-    # The tree already knows the regular airing, so the provider's rerun classification
-    # of the special airing is left untouched.
-    assert [release.preview for release in releases] == [True, False, False]
-    assert [release.rerun for release in releases] == [False, True, False]
+    # The tree already knows the regular airing; once a real catalogue streaming
+    # release exists, TV broadcasts are dropped.
+    assert [release.release_type for release in releases] == [ReleaseType.STREAMING]
+    assert [release.preview for release in releases] == [True]
+    assert [release.rerun for release in releases] == [False]
 
 
 async def test_same_day_broadcast_lead_is_not_a_preview(
@@ -633,8 +781,9 @@ async def test_same_day_broadcast_lead_is_not_a_preview(
         await db_session.scalars(select(EpisodeRelease).order_by(EpisodeRelease.release_at))
     )
     # A drop minutes before the broadcast is the regular release cadence, not a preview.
-    assert [release.preview for release in releases] == [False, False]
-    assert [release.rerun for release in releases] == [False, True]
+    # The TV broadcast is dropped because a real catalogue streaming release exists.
+    assert [release.release_type for release in releases] == [ReleaseType.STREAMING]
+    assert [release.preview for release in releases] == [False]
 
 
 async def test_broadcast_weeks_after_drop_is_not_a_preview(
@@ -679,7 +828,9 @@ async def test_broadcast_weeks_after_drop_is_not_a_preview(
         await db_session.scalars(select(EpisodeRelease).order_by(EpisodeRelease.release_at))
     )
     # Streaming four weeks ahead of TV is the platform's regular model, not a preview.
-    assert [release.preview for release in releases] == [False, False]
+    # The TV broadcast is dropped because a real catalogue streaming release exists.
+    assert [release.release_type for release in releases] == [ReleaseType.STREAMING]
+    assert [release.preview for release in releases] == [False]
 
 
 async def test_broadcast_before_drop_is_not_a_preview(
@@ -723,8 +874,10 @@ async def test_broadcast_before_drop_is_not_a_preview(
         await db_session.scalars(select(EpisodeRelease).order_by(EpisodeRelease.release_at))
     )
     # A drop after the broadcast (a daily reality show streaming in the evening) is a
-    # regular release.
-    assert [release.preview for release in releases] == [False, False]
+    # regular release. The TV broadcast is dropped because a real catalogue streaming
+    # release exists.
+    assert [release.release_type for release in releases] == [ReleaseType.STREAMING]
+    assert [release.preview for release in releases] == [False]
 
 
 async def test_preview_detection_requires_platform_prereleases(
@@ -767,7 +920,10 @@ async def test_preview_detection_requires_platform_prereleases(
 
     releases = list(await db_session.scalars(select(EpisodeRelease)))
     # The platform never publishes prereleases, so the early drop stays regular.
-    assert [release.preview for release in releases] == [False, False]
+    # The TV broadcast is dropped because a real catalogue streaming release exists.
+    assert len(releases) == 1
+    assert releases[0].release_type is ReleaseType.STREAMING
+    assert [release.preview for release in releases] == [False]
 
 
 async def test_previews_are_not_persisted_without_prereleases(
@@ -807,6 +963,46 @@ async def test_previews_are_not_persisted_without_prereleases(
     release = await db_session.scalar(select(EpisodeRelease))
     assert release is not None
     assert release.preview is False
+
+
+async def test_paid_only_adapter_keeps_preview_without_prereleases(
+    db_session: AsyncSession,
+) -> None:
+    class PaidOnlyCatalogProvider:
+        slug = "amazon_prime_de"
+        paid_only = True
+
+        async def fetch_series(self, external_id: str) -> NormalizedSeries:
+            return NormalizedSeries(
+                external_id="prime-series",
+                title="Demo",
+                seasons=(
+                    NormalizedSeason(
+                        external_id="prime-season",
+                        number=1,
+                        episodes=(
+                            NormalizedEpisode(
+                                external_id="prime-episode",
+                                number=1,
+                                title="Pilot",
+                                releases=(
+                                    NormalizedEpisodeRelease(
+                                        release_type=ReleaseType.STREAMING,
+                                        release_at=datetime(2026, 10, 10, 0, 15, tzinfo=UTC),
+                                        preview=True,
+                                    ),
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            )
+
+    await import_series(db_session, PaidOnlyCatalogProvider(), "ignored")
+
+    release = await db_session.scalar(select(EpisodeRelease))
+    assert release is not None
+    assert release.preview is True
 
 
 async def test_old_on_demand_release_is_not_marked_as_rerun(
@@ -908,10 +1104,11 @@ async def test_only_tv_release_persists_normalized_rerun_flag(
     releases = list(
         await db_session.scalars(select(EpisodeRelease).order_by(EpisodeRelease.release_at))
     )
-    # On-demand releases are never reruns. The drop is a preview, so the broadcast
-    # that follows it is the episode's premiere and the provider rerun flag is
-    # cleared by the central preview policy.
-    assert [release.rerun for release in releases] == [False, False]
+    # On-demand releases are never reruns; once a real catalogue streaming release
+    # exists, the TV broadcast is dropped.
+    assert len(releases) == 1
+    assert releases[0].release_type is ReleaseType.STREAMING
+    assert releases[0].rerun is False
 
 
 async def test_later_broadcast_of_same_episode_is_marked_as_rerun(
@@ -1148,8 +1345,8 @@ async def test_out_of_order_preview_is_not_marked_as_rerun(
         (release.external_id, release.rerun)
         for release in await db_session.scalars(select(EpisodeRelease))
     )
-    assert releases["ep-5-tv"] is False
-    assert releases["ep-6-tv"] is False
+    assert "ep-5-tv" not in releases
+    assert "ep-6-tv" not in releases
     assert releases["ep-5-stream"] is False
     assert releases["ep-6-stream"] is False
 
@@ -1298,13 +1495,14 @@ async def test_catalog_tv_release_replaces_numberless_epg_episode(
     await import_series(db_session, provider, "ignored")
 
     releases = list(await db_session.scalars(select(EpisodeRelease)))
-    assert len(releases) == 2
-    tv_release = next(item for item in releases if item.release_type is ReleaseType.TV_BROADCAST)
-    episode = await db_session.get(Episode, tv_release.episode_id)
+    assert len(releases) == 1
+    streaming_release = releases[0]
+    assert streaming_release.release_type is ReleaseType.STREAMING
+    episode = await db_session.get(Episode, streaming_release.episode_id)
     assert episode is not None
     assert episode.number == 2
     assert episode.title == "Catalog episode"
-    assert tv_release.url == "https://joyn.example/episode-2"
+    assert streaming_release.url == "https://joyn.example/episode-2"
 
 
 async def test_stale_catalog_marks_epg_broadcast_as_rerun(db_session: AsyncSession) -> None:
@@ -1358,11 +1556,12 @@ async def test_stale_catalog_marks_epg_broadcast_as_rerun(db_session: AsyncSessi
     await import_series(db_session, provider, "ignored", reference_time=reference_time)
     await import_series(db_session, provider, "ignored", reference_time=reference_time)
 
+    # The EPG broadcast is discarded because the episode has a real catalogue
+    # streaming release, even when that release is older than the linear airing.
     release = await db_session.scalar(
         select(EpisodeRelease).where(EpisodeRelease.external_id == "epg-release")
     )
-    assert release is not None
-    assert release.rerun is True
+    assert release is None
 
 
 async def test_current_epg_slot_is_not_marked_stale_when_catalog_has_tv_schedule(

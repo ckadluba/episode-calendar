@@ -254,11 +254,12 @@ async def import_series(
     """
 
     normalized = await adapter.fetch_series(external_id)
-    # Prerelease handling only applies to platforms that publish prereleases (for example
-    # RTL+ or Joyn streaming before the linear airing). For every other platform the
-    # preview flag is forced off so no stale prerelease detection can leak into the data.
-    allow_previews = platform_has_prereleases(adapter.slug)
-    if allow_previews:
+    # Prerelease inference only applies to platforms that publish prereleases (for example
+    # RTL+ or Joyn streaming before the linear airing). Paid-only adapters keep their
+    # provider-marked preview (the interim paid marker) even when hasPrereleases is false;
+    # for every other platform the flag is forced off so no stale prerelease leaks in.
+    allow_previews = platform_has_prereleases(adapter.slug) or getattr(adapter, "paid_only", False)
+    if platform_has_prereleases(adapter.slug):
         normalized = detect_previews(
             normalized,
             now=reference_time or datetime.now(UTC),
@@ -529,6 +530,10 @@ async def import_series(
         )
 
     season_count = episode_count = new_episode_count = release_count = 0
+    # Episodes with a real catalogue streaming release (paid or free) must not keep any
+    # TV broadcast, including legacy EPG rows. TV dates are only a stopgap until the
+    # catalogue itself lists the episode.
+    episodes_with_catalog_streaming: set[UUID] = set()
     for normalized_season in imported_seasons:
         season = await session.scalar(
             select(Season).where(
@@ -613,6 +618,12 @@ async def import_series(
                     episode.external_id = normalized_episode.external_id
             episode_count += 1
             effective_releases = normalized_episode.releases
+            has_catalog_streaming = any(
+                release.release_type is ReleaseType.STREAMING and not release.placeholder
+                for release in effective_releases
+            )
+            if has_catalog_streaming:
+                episodes_with_catalog_streaming.add(episode.id)
             catalog_url = next(
                 (
                     str(release.url)
@@ -716,6 +727,19 @@ async def import_series(
                         release.date_from_api or normalized_release.date_from_api
                     )
                 release_count += 1
+
+    # Upsert first so legacy EPG broadcasts can be reconciled to their catalog episode,
+    # then remove all TV broadcasts of episodes that have a real catalogue streaming
+    # release. This runs in the same transaction, so those TV releases are never stored.
+    if episodes_with_catalog_streaming:
+        result = await session.execute(
+            delete(EpisodeRelease).where(
+                EpisodeRelease.provider_id == provider.id,
+                EpisodeRelease.release_type == ReleaseType.TV_BROADCAST,
+                EpisodeRelease.episode_id.in_(episodes_with_catalog_streaming),
+            )
+        )
+        release_count -= result.rowcount
 
     await session.commit()
     return ImportResult(

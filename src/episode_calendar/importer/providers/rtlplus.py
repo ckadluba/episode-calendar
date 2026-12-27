@@ -121,6 +121,7 @@ class RTLPlusProvider:
     parsed from the SEO markdown schedule table or the newer weekly cadence format.
     """
 
+    infers_catalog_previews = False
     _epg_tasks: ClassVar[dict[tuple[str, str, date], asyncio.Task[tuple[_EpgEvent, ...]]]] = {}
 
     def __init__(
@@ -783,6 +784,46 @@ class RTLPlusProvider:
             target = (target.get("value_lock") or {}).get("originalTarget")
         return None
 
+    @staticmethod
+    def _requires_subscription(raw: dict[str, Any]) -> bool:
+        """Whether the layout action requires a paid RTL+ subscription.
+
+        RTL+ wraps paid episodes in a ``value_lock`` chain with
+        ``reason == "requireSubscription"`` (and a ``premium-videos`` upsell
+        product). Consent-only locks (``requireConsent``) remain free. The field
+        is stored in the existing ``preview`` flag as an interim "paid" marker
+        until a dedicated paid field exists.
+        """
+
+        target: Any = (raw.get("action") or {}).get("target")
+        while isinstance(target, dict):
+            lock = target.get("value_lock")
+            if isinstance(lock, dict):
+                if lock.get("reason") == "requireSubscription":
+                    return True
+                attrs = lock.get("reasonAttributes")
+                if isinstance(attrs, dict):
+                    details = ((attrs.get("unlockTarget") or {}).get("value_app") or {}).get(
+                        "details"
+                    )
+                    if isinstance(details, dict):
+                        products = details.get("products")
+                        permissions = details.get("additionalParams", {})
+                        permission_list = (
+                            permissions.get("permission") if isinstance(permissions, dict) else None
+                        )
+                        values = []
+                        if isinstance(products, list):
+                            values.extend(products)
+                        if isinstance(permission_list, list):
+                            values.extend(permission_list)
+                        if "premium-videos" in values:
+                            return True
+                target = lock.get("originalTarget")
+                continue
+            return False
+        return False
+
     async def _fetch_jsonld_documents(self, client: httpx.AsyncClient, url: str) -> list[Any]:
         response = await client.get(url, headers={"Accept": "text/html"}, follow_redirects=True)
         response.raise_for_status()
@@ -1117,12 +1158,19 @@ class RTLPlusProvider:
                             # announced episodes are published, and only the page-level
                             # diffusion date remains. It identifies the newest streaming
                             # batch, not this episode, so applying it to every undated
-                            # episode of the season is an estimate. Mark it as derived:
-                            # the importer keeps a date that is already known instead of
-                            # re-dating aired episodes whenever a new batch moves the
-                            # diffusion date forward.
-                            release_at = diffusion_release
-                            release_date_from_api = False
+                            # episode of the season is an estimate. The episode page's own
+                            # ``uploadDate`` is a real date, so prefer it and allow it to
+                            # replace a previously stored diffusion-date estimate on
+                            # reimport. Only the last-resort diffusion fallback stays
+                            # derived, so a weekly show keeps the date of its first batch
+                            # instead of moving forward with every new one.
+                            upload_date = (upload_dates or {}).get(str(raw["id"]))
+                            if upload_date is not None:
+                                release_at = upload_date
+                                release_date_from_api = True
+                            else:
+                                release_at = diffusion_release
+                                release_date_from_api = False
                     elif season_anchors and season_number in season_anchors:
                         # A completed season exposes no broadcast dates through RTL+'s JSON
                         # catalogue. Its "Auftakt" preview publishes the premiere week:
@@ -1139,8 +1187,13 @@ class RTLPlusProvider:
                         release_at = upload_dates.get(str(raw["id"]))
                         if release_at is not None:
                             release_date_from_api = False
+                    requires_subscription = self._requires_subscription(raw)
                     release_tuple = (
-                        (first_seen_release(datetime.now(UTC), url=series_url),)
+                        (
+                            first_seen_release(datetime.now(UTC), url=series_url).model_copy(
+                                update={"preview": requires_subscription}
+                            ),
+                        )
                         if release_at is None
                         else (
                             NormalizedEpisodeRelease(
@@ -1148,6 +1201,7 @@ class RTLPlusProvider:
                                 release_at=release_at,
                                 url=series_url,
                                 date_from_api=release_date_from_api,
+                                preview=requires_subscription,
                             ),
                         )
                     )

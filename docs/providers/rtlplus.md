@@ -48,23 +48,26 @@
   When the catalogue, the diffusion episode, and a premiere anchor all yield no date, that
   `uploadDate` is used (`date_from_api=false`, not a placeholder) so the season keeps its real dates
   instead of being dated with the upcoming season's cadence (`rtlplus.py:1097`).
-- **Page-level diffusion fallback is a derived date.** When the catalogue schedule and the weekday
-  block both yield no date, the page-level `diffusionDate` dates every undated episode of the running
-  season. It identifies the *newest streaming batch*, not the individual episode, so it is emitted
-  with `date_from_api=false`. The importer uses a derived date only to fill a gap and never to
-  re-date an episode that already has a stored date, so a weekly show keeps the date of its first
-  batch instead of moving forward with every new one (`rtlplus.py:1099`).
+- **Diffusion fallback and per-episode upload dates.** When the catalogue schedule and the weekday
+  block both yield no date, the page-level `diffusionDate` identifies only the *newest streaming
+  batch*, not every undated episode of the running season. Each episode's JSON-LD `uploadDate` is
+  preferred over that estimate and emitted as a real API date (`date_from_api=true`), so reimports
+  replace previously stored diffusion-date estimates with the actual per-episode release dates.
+  Only the last-resort `diffusionDate` fallback stays derived (`date_from_api=false`): the importer
+  uses it to fill a gap and never to re-date an episode that already has a stored date
+  (`rtlplus.py:1100`).
 - **Streaming-only adapter**: it emits only `streaming` releases; every `tv_broadcast` release comes
   from the EPG merge (`rtlplus.py:1110`). Its SEO markdown `_schedule()` parser understands three
   layouts (bold `Folge N` lines, a date table, and an `ab/startet` line expanded to 52 weekly
   episodes).
-- **Inline `preview` marking** (`_mark_previews`): flags same-day streaming drops that precede the
-  episode's earliest linear premiere, and the catalogue episode matched to a premiere airing within
-  the 14-day look-ahead (`rtlplus.py:286`). The importer's central preview policy `detect_previews`
-  additionally flags a broadcast-anchored drop of one day to two weeks as a preview, so a guide
-  premiere the inline marking missed still yields a preview. A preview announces an episode that has
-  not aired yet, so once the linear premiere is in the past the drops in front of it are treated as
-  the regular releases they already were (`rtlplus.py:266`).
+- **Paid/subscription marking (`preview` interim).** Episodes whose layout action carries a
+  `value_lock.reason == "requireSubscription"` (or a `premium-videos` upsell product/permission) are
+  emitted with `preview=true` as the interim paid marker. Consent-only locks (`requireConsent`) stay
+  free. RTL+ also opts out of central preview inference (`infers_catalog_previews = False`) because
+  the provider does not expose a reliable "free early drop" signal in the same field.
+- **Inline `preview` marking** (`_mark_previews`): still flags same-day streaming drops that precede
+  the episode's earliest linear premiere as preview/premium drops before the guide merge; the
+  subscription lock above is the primary paid signal.
 - **Own EPG source and slots.** The `guidetv` guide is fetched from `now - lookback` (default 21
   days) to `now + 14 days`, paginated, deduped, blocks longer than 4h dropped, and cached per
   process (`rtlplus.py:371`). `merge_epg` receives slots derived from the EPG's own premieres

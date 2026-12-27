@@ -75,6 +75,9 @@ class AmazonPrimeProvider:
 
     provider_slug = "amazon_prime_de"
     provider_label = "Amazon Prime DE"
+    # Prime Video is subscription-only: every release is paid and stored with the
+    # interim `preview=True` marker even though hasPrereleases stays false.
+    paid_only = True
     base_url_setting = "amazon_prime_de_base_url"
     timeout_setting = "amazon_prime_de_timeout_seconds"
     marketplace = "de"
@@ -186,7 +189,11 @@ class AmazonPrimeProvider:
                 f"{quote(external_id, safe='.-_')}"
             )
             releases = (
-                (first_seen_release(datetime.now(UTC), url=url),)
+                (
+                    first_seen_release(datetime.now(UTC), url=url).model_copy(
+                        update={"preview": True}
+                    ),
+                )
                 if release_at is None
                 else (
                     NormalizedEpisodeRelease(
@@ -194,6 +201,7 @@ class AmazonPrimeProvider:
                         release_type=ReleaseType.STREAMING,
                         release_at=release_at,
                         url=url,
+                        preview=True,
                     ),
                 )
             )

@@ -33,21 +33,23 @@ its specialties and deviations from it.
   `providers/epg.py` implement rerun detection, preview detection for a catalogue drop that
   precedes the episode's own broadcast (`detect_previews`: one day to two weeks of lead, only on
   platforms whose `hasPrereleases` is `true`; adapters whose provider marks previews
-  authoritatively opt out of this inference with `infers_catalog_previews = False`, as Joyn does
-  because its `PREVIEW` marking only means "Vor TV"; a preview only announces an episode that has
-  not aired yet, so once the broadcast is past its earlier drop is the regular release and the flag
-  clears; the first airing after such a drop is the episode's premiere, so a provider rerun flag on
-  it is cleared, and an on-demand drop inside that lead window never turns the episode's own
-  broadcast into a rerun), first-seen placeholder handling (an in-memory marker for a
-  catalogue episode without a provider date), the rule that a derived date never re-dates a
-  release whose date is already stored,
-  preview gating via the platform `hasPrereleases` flag, obsolete-season cleanup, cleanup of an
+  authoritatively opt out of this inference with `infers_catalog_previews = False`), first-seen
+  placeholder handling (an in-memory marker for a catalogue episode without a provider date), the
+  rule that a derived date never re-dates a release whose date is already stored,
+  `preview` gating via the platform `hasPrereleases` flag (interim: `preview` is used as the
+  paid/subscription marker for providers that can detect it, e.g. Joyn `PLUS`/`PREMIUM`, RTL+
+  `requireSubscription`, and Amazon Prime where every release is paid; it still also carries
+  provider/catalogue preview markers where present),
+  obsolete-season cleanup, cleanup of an
   EPG-inferred season that disappears from the guide again (a season the EPG announced before the
   catalogue listed it lives under the synthetic `epg:season:` identifier and loses its releases
   once the airings are postponed or cancelled, even while it is the highest stored season),
   promotion of an
-  EPG broadcast to the matching catalogue release at the same instant, and backfilling a catalogue
-  URL onto a broadcast release. An EPG airing that cannot be attributed to an episode is never a
+  EPG broadcast to the matching catalogue release at the same instant, backfilling a catalogue
+  URL onto a broadcast release, and suppressing TV broadcasts as soon as an episode has a real
+  catalogue streaming release (paid or free): linear airings are only a stopgap for episodes the
+  catalogue cannot date yet, so all `tv_broadcast` releases of such an episode are dropped while
+  EPG-only episodes without a catalogue streaming release keep their scheduled airings. An EPG airing that cannot be attributed to an episode is never a
   rerun of an episode the catalogue still lists as subscriber-only: such airings premiere the
   running season's preview-only episodes in airing and episode order, and only the surplus airings
   stay reruns of the latest episode (`merge_epg()`).
@@ -75,10 +77,9 @@ streaming prereleases; on providers whose platform sets it to `false`, imported 
 marked as previews. On platforms that do publish them, an on-demand release that precedes the
 episode's own linear broadcast by one day to two weeks is marked as a preview by the importer even
 when the provider's catalogue carries no preview marking, unless the adapter sets
-`infers_catalog_previews = False` because its own marking is authoritative (Joyn's `PREVIEW` means
-"Vor TV", not "Vorab"). The preview marks an announcement of an episode that has not aired yet, so
-it is only set while that broadcast is still in the future; after the premiere the earlier drop is
-the regular release and the flag is not set again.
+`infers_catalog_previews = False` because its own marking is authoritative or the provider exposes
+an explicit paid/subscription signal. Interim note: the stored `preview` flag currently doubles as
+the paid/subscription marker in the UI/API filter ("Nur mit Abo").
 
 ## Providers
 

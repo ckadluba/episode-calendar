@@ -254,7 +254,7 @@ export function AuthDialog({
         {session ? (
           <>
             <p className="auth-intro">
-              Angemeldet mit Passkey. Deine Filter, Vorab-Einstellungen und gesehenen Folgen werden
+              Angemeldet mit Passkey. Deine Filter, Abo-Einstellungen und gesehenen Folgen werden
               synchronisiert. Wir speichern keinen Namen, keine E-Mail-Adresse und kein Passwort.
             </p>
             <p className="auth-hint">Konto: {session.user.id.slice(0, 8)}</p>
