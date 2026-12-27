@@ -21,7 +21,7 @@ http:
       type: query
       description: "Default: false"
       disabled: true
-    - name: includePreviews
+    - name: includePaid
       value: "false"
       type: query
       description: "Default: true"

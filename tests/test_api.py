@@ -11,13 +11,13 @@ from episode_calendar.shared.db.models import Episode, EpisodeRelease, Provider,
 from episode_calendar.shared.domain import ReleaseType
 
 
-def test_select_release_keeps_preview_before_later_tv_release() -> None:
+def test_select_release_keeps_paid_before_later_tv_release() -> None:
     provider = Provider(slug="joyn", name="Joyn.at")
-    preview = EpisodeRelease(
+    paid = EpisodeRelease(
         provider=provider,
         release_type=ReleaseType.STREAMING,
         release_at=datetime(2026, 9, 29, 18, tzinfo=UTC),
-        preview=True,
+        paid=True,
     )
     tv = EpisodeRelease(
         provider=provider,
@@ -25,7 +25,7 @@ def test_select_release_keeps_preview_before_later_tv_release() -> None:
         release_at=datetime(2026, 10, 6, 18, tzinfo=UTC),
     )
 
-    assert _select_release([preview, tv]) is preview
+    assert _select_release([paid, tv]) is paid
 
 
 def test_select_release_prefers_tv_over_later_catalog_release() -> None:
@@ -198,7 +198,7 @@ async def test_series_and_episode_endpoints(db_session: AsyncSession, monkeypatc
             provider=provider,
             release_type=ReleaseType.STREAMING,
             release_at=release_at + timedelta(days=2),
-            preview=True,
+            paid=True,
         )
     )
     episode.releases.append(
@@ -241,51 +241,51 @@ async def test_series_and_episode_endpoints(db_session: AsyncSession, monkeypatc
         assert response.json()[0]["duration_minutes"] == 45
         assert len(response.json()[0]["releases"]) == 1
         assert response.json()[0]["releases"][0]["rerun"] is False
-        assert response.json()[0]["releases"][0]["preview"] is False
+        assert response.json()[0]["releases"][0]["paid"] is False
         assert response.json()[0]["releases"][0]["release_type"] == "streaming"
         history_response = await client.get(
             "/api/v1/episodes",
             params={"series": str(series.id), "includeReleaseHistory": "true"},
         )
         assert len(history_response.json()[0]["releases"]) == 3
-        joyn_preview_response = await client.get(
+        joyn_paid_response = await client.get(
             "/api/v1/episodes",
             params={
                 "series": str(series.id),
-                "includePreviews": "joyn",
+                "includePaid": "joyn",
                 "includeReleaseHistory": "true",
             },
         )
-        assert len(joyn_preview_response.json()[0]["releases"]) == 3
-        rtlplus_preview_response = await client.get(
+        assert len(joyn_paid_response.json()[0]["releases"]) == 3
+        rtlplus_paid_response = await client.get(
             "/api/v1/episodes",
             params={
                 "series": str(series.id),
-                "includePreviews": "rtlplus",
+                "includePaid": "rtlplus",
                 "includeReleaseHistory": "true",
             },
         )
-        assert len(rtlplus_preview_response.json()[0]["releases"]) == 2
-        assert rtlplus_preview_response.json()[0]["releases"][0]["preview"] is False
+        assert len(rtlplus_paid_response.json()[0]["releases"]) == 2
+        assert rtlplus_paid_response.json()[0]["releases"][0]["paid"] is False
         assert (
             len(
                 (
                     await client.get(
                         "/api/v1/episodes",
-                        params={"series": str(series.id), "includePreviews": "false"},
+                        params={"series": str(series.id), "includePaid": "false"},
                     )
                 ).json()[0]["releases"]
             )
             == 1
         )
-        preview_response = await client.get("/api/v1/episodes", params={"series": str(series.id)})
-        assert preview_response.json()[0]["releases"][0]["preview"] is False
-        assert preview_response.json()[0]["releases"][0]["release_type"] == "streaming"
-        no_preview_response = await client.get(
+        paid_response = await client.get("/api/v1/episodes", params={"series": str(series.id)})
+        assert paid_response.json()[0]["releases"][0]["paid"] is False
+        assert paid_response.json()[0]["releases"][0]["release_type"] == "streaming"
+        no_paid_response = await client.get(
             "/api/v1/episodes",
-            params={"series": str(series.id), "includePreviews": "false"},
+            params={"series": str(series.id), "includePaid": "false"},
         )
-        assert no_preview_response.json()[0]["releases"][0]["release_type"] == "streaming"
+        assert no_paid_response.json()[0]["releases"][0]["release_type"] == "streaming"
         rerun_response = await client.get(
             "/api/v1/episodes",
             params={

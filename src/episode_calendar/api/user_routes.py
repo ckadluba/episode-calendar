@@ -51,10 +51,10 @@ class UserSettingsData(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     series_selection: SeriesSelection = Field(default_factory=SeriesSelection)
-    preview_preferences: dict[str, bool] = Field(default_factory=dict)
+    paid_preferences: dict[str, bool] = Field(default_factory=dict)
     seen_episode_ids: list[str] = Field(default_factory=list)
 
-    @field_validator("preview_preferences")
+    @field_validator("paid_preferences")
     @classmethod
     def _validate_preferences(cls, value: dict[str, bool]) -> dict[str, bool]:
         if len(value) > MAX_PLATFORMS:

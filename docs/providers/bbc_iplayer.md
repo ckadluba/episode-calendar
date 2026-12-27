@@ -35,5 +35,5 @@ The configured `id` is a BBC programme PID (e.g. `m002csng`). See the
   dropped (`bbc_iplayer.py:291`, `bbc_iplayer.py:267`).
 - **URL** is always synthesized as `https://www.bbc.co.uk/iplayer/episode/{id}`
   (`bbc_iplayer.py:279`).
-- Never sets `preview`, `rerun`, or a derived (non-placeholder) `date_from_api=false` date. It only
+- Never sets `paid`, `rerun`, or a derived (non-placeholder) `date_from_api=false` date. It only
   calls the shared `filter_obsolete_seasons()` and does not use `merge_epg()` (`bbc_iplayer.py:144`).

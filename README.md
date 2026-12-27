@@ -143,7 +143,7 @@ Maintain provider series in `config/series.json` (override with `SERIES_CONFIG_P
 Each platform has an `id`, a display `name`, and a `series` list. Optional `run_import` and
 `display` booleans default to `true` at platform and series level. The optional platform-level
 `hasPrereleases` boolean (default `true`) declares whether the platform publishes early streaming
-prereleases; when `false`, imported releases are never marked as previews. All series entries use
+prereleases; when `false`, imported releases are never marked as paid. All series entries use
 an `id` field. The optional `comment` field is only documentation for humans; it does not
 configure or override the provider's series title.
 For Joyn, open `joyn.at`, accept consent, open Developer Tools → Network, reload a series
@@ -195,10 +195,10 @@ GET http://localhost:8000/api/v1/episodes/after-next-week?platform=rtlplus
 ```
 
 Episode results are ordered by release time. `from`, `to`, `series`, `platform`, `timezone`,
-`includeReruns`, `includePreviews`, and `includeReleaseHistory` are optional filters. Reruns are
-excluded by default; `includePreviews=all` includes previews for every platform. A comma-separated
-platform list such as `includePreviews=joyn,rtlplus` includes previews only for those platforms;
-`includePreviews=false` excludes them everywhere. By default, only the newest matching release
+`includeReruns`, `includePaid`, and `includeReleaseHistory` are optional filters. Reruns are
+excluded by default; `includePaid=all` includes paid releases for every platform. A comma-separated
+platform list such as `includePaid=joyn,rtlplus` includes paid releases only for those platforms;
+`includePaid=false` excludes them everywhere. By default, only the newest matching release
 per episode is returned. Set `includeReleaseHistory=true` to return all matching releases for each
 episode. Week endpoints use Monday-to-Sunday weeks in `Europe/Vienna`
 by default. The series `{id}` is the internal database UUID. The same requests can be made from
@@ -252,7 +252,7 @@ keeps its own `gesehen` marker, link, and `Vorab` badge.
 The **Anmelden** button in the filter bar enables an optional account secured by a passkey. There is
 no password, email address, or mail provider: the browser or password manager proves possession of a
 private key, and the server stores only the corresponding public key. A signed-in account stores
-filters, preview preferences, and seen episodes centrally, so they follow the user between devices.
+filters, paid preferences, and seen episodes centrally, so they follow the user between devices.
 Without an account the app keeps all of that in local storage and never calls the login endpoints.
 
 Set `AUTH_RP_ID` to the frontend hostname and `AUTH_EXPECTED_ORIGINS` to the allowed frontend
@@ -351,7 +351,7 @@ Validate WebAuthn before creating any cloud resource.
 
 5. Click **Anmelden** → **Neuen Passkey erstellen**, confirm with your device, and copy the
    recovery code shown once. Open the app in a second browser (or a different device profile),
-   choose **Mit Passkey anmelden**, and verify that filters, preview preferences, and seen markers
+   choose **Mit Passkey anmelden**, and verify that filters, paid preferences, and seen markers
    follow the account. Add a second passkey from the account dialog and try signing in with either
    one. Finally, sign in with the recovery code on a fresh profile and confirm that a new code is
    issued.

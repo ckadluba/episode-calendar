@@ -386,7 +386,7 @@ async def test_settings_are_stored_per_account_and_guarded_by_version(
         payload = {
             "data": {
                 "series_selection": {"selected": ["series-1"], "known": ["series-1"]},
-                "preview_preferences": {"joyn": False},
+                "paid_preferences": {"joyn": False},
                 "seen_episode_ids": ["episode-1"],
             }
         }

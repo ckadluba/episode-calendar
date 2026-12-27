@@ -58,21 +58,21 @@ ExistingRelease = tuple[ReleaseType, datetime, str | None, bool, bool]
 
 # A catalogue drop that precedes the episode's own broadcast by at least a day is an
 # early on-demand release; a same-day drop that only leads the broadcast by minutes is
-# the regular release cadence, never a preview. The upper bound keeps a platform whose
+# the regular release cadence, never paid. The upper bound keeps a platform whose
 # regular model is streaming long before TV from being reclassified wholesale.
-PREVIEW_MIN_LEAD = timedelta(days=1)
-PREVIEW_MAX_LEAD = timedelta(days=14)
+PAID_MIN_LEAD = timedelta(days=1)
+PAID_MAX_LEAD = timedelta(days=14)
 
 
 def _leads_broadcast(drop: datetime, broadcast: datetime) -> bool:
     """Whether an on-demand drop is the early release of that broadcast.
 
     Such a drop announces the airing instead of making the episode available long before
-    it, so the broadcast is that episode's premiere and not a repeat. Both the preview
+    it, so the broadcast is that episode's premiere and not a repeat. Both the paid
     marking and the rerun classification rely on this window.
     """
 
-    return PREVIEW_MIN_LEAD <= broadcast - drop <= PREVIEW_MAX_LEAD
+    return PAID_MIN_LEAD <= broadcast - drop <= PAID_MAX_LEAD
 
 
 def detect_reruns(
@@ -89,7 +89,7 @@ def detect_reruns(
     classifies anything as a rerun. A catalogue correction (the provider republishes the
     episode's own release with a new date, keeping its identifier) is an update, not a
     repeat; only a genuinely additional airing is classified here. An on-demand drop that
-    leads the broadcast within the preview window announces that premiere instead of
+    leads the broadcast within the early-drop window announces that premiere instead of
     making the episode available earlier, so the broadcast stays the regular airing.
     Releases that are themselves already reruns are ignored, so a repeat never turns an
     episode's regular airing into another rerun.
@@ -107,13 +107,13 @@ def detect_reruns(
                     continue
                 earlier_releases = [
                     (release_type, release_at, external_id)
-                    for release_type, release_at, external_id, preview, rerun in stored
-                    if not preview and not rerun
+                    for release_type, release_at, external_id, paid, rerun in stored
+                    if not paid and not rerun
                 ]
                 earlier_releases.extend(
                     (other.release_type, other.release_at, other.external_id)
                     for other in normalized_episode.releases
-                    if other is not release and not other.preview and not other.rerun
+                    if other is not release and not other.paid and not other.rerun
                 )
                 earlier_catalog = any(
                     release_type is not ReleaseType.TV_BROADCAST
@@ -138,34 +138,34 @@ def detect_reruns(
     return RerunDetection(rerun_release_keys=frozenset(rerun_release_keys))
 
 
-def detect_previews(
+def detect_paid(
     normalized: NormalizedSeries,
     *,
     now: datetime | None = None,
-    infer_catalog_previews: bool = True,
+    infer_catalog_paid: bool = True,
 ) -> NormalizedSeries:
     """Flag catalogue drops that precede the episode's own linear broadcast.
 
     Some platforms (RTL+) publish an episode on demand before its linear airing
-    without leaving a preview marking in the catalogue. The broadcast merged into the
-    episode anchors its regular date: a streaming release between ``PREVIEW_MIN_LEAD``
-    and ``PREVIEW_MAX_LEAD`` ahead of the episode's earliest broadcast is an early
-    release, a preview. Providers that carry their own marking already set ``preview``;
+    without leaving a paid signal in the catalogue. The broadcast merged into the
+    episode anchors its regular date: a streaming release between ``PAID_MIN_LEAD``
+    and ``PAID_MAX_LEAD`` ahead of the episode's earliest broadcast is an early
+    release, paid. Providers that carry their own marking already set ``paid``;
     this provider-independent policy only fills that flag in. Providers whose marking is
-    authoritative can pass ``infer_catalog_previews=False``: Joyn's ``PREVIEW`` marking
-    is "Vor TV" and only a Joyn+ badge is a prerelease, so a free early drop must not
-    become a preview. Callers gate on the platform's prerelease flag and run this before
-    rerun detection, so a fresh preview never turns its own broadcast into a rerun.
+    authoritative can pass ``infer_catalog_paid=False``: Joyn's ``PREVIEW`` marking
+    is "Vor TV" and only a Joyn+ badge marks paid content, so a free early drop must not
+    become paid. Callers gate on the platform's prerelease flag and run this before
+    rerun detection, so a fresh paid drop never turns its own broadcast into a rerun.
 
-    A preview announces an episode that has not aired yet, so a broadcast that is no
+    A paid drop announces an episode that has not aired yet, so a broadcast that is no
     longer in the future never flags its earlier drop: the release has already happened
-    and is a regular (early) release, not an upcoming preview.
+    and is a regular (early) release, not an upcoming paid drop.
 
     The same reasoning clears a provider rerun flag: an airing cannot repeat an episode
     that has never aired, so when the tree knows no regular airing of the episode, the
     earliest broadcast after an early drop is its regular premiere even when the provider
     attached it as an off-slot rerun (for example a numberless EPG event). That clearing
-    stays independent of the preview window and therefore also applies once the premiere
+    stays independent of the early-drop window and therefore also applies once the premiere
     has aired; otherwise an already-aired premiere would stay flagged as a rerun. A
     broadcast the provider already left unflagged is the known premiere and nothing is
     cleared; later airings keep their rerun flag.
@@ -186,11 +186,11 @@ def detect_previews(
                 continue
             first_broadcast = min(broadcasts)
             releases = tuple(
-                release.model_copy(update={"preview": True})
+                release.model_copy(update={"paid": True})
                 if (
-                    infer_catalog_previews
+                    infer_catalog_paid
                     and release.release_type is ReleaseType.STREAMING
-                    and not release.preview
+                    and not release.paid
                     and not release.placeholder
                     and _leads_broadcast(release.release_at, first_broadcast)
                     and (now is None or first_broadcast > now)
@@ -198,24 +198,24 @@ def detect_previews(
                 else release
                 for release in episode.releases
             )
-            # The rerun policy stays independent of the preview window: a drop that leads
+            # The rerun policy stays independent of the early-drop window: a drop that leads
             # its episode's premiere marks that first airing as the premiere even after the
             # premiere has aired. Gating this on ``now`` would leave already-aired premieres
             # flagged as reruns of an episode that never had a regular airing.
-            preview_drops = [
+            paid_drops = [
                 release.release_at
                 for release in episode.releases
                 if release.release_type is ReleaseType.STREAMING
                 and not release.placeholder
-                and (release.preview or _leads_broadcast(release.release_at, first_broadcast))
+                and (release.paid or _leads_broadcast(release.release_at, first_broadcast))
             ]
             has_regular_airing = any(
                 release.release_type is ReleaseType.TV_BROADCAST and not release.rerun
                 for release in episode.releases
             )
-            if preview_drops and not has_regular_airing:
+            if paid_drops and not has_regular_airing:
                 premiere = min(
-                    (broadcast for broadcast in broadcasts if broadcast > min(preview_drops)),
+                    (broadcast for broadcast in broadcasts if broadcast > min(paid_drops)),
                     default=None,
                 )
                 if premiere is not None:
@@ -256,16 +256,16 @@ async def import_series(
     normalized = await adapter.fetch_series(external_id)
     # Prerelease inference only applies to platforms that publish prereleases (for example
     # RTL+ or Joyn streaming before the linear airing). Paid-only adapters keep their
-    # provider-marked preview (the interim paid marker) even when hasPrereleases is false;
-    # for every other platform the flag is forced off so no stale prerelease leaks in.
-    allow_previews = platform_has_prereleases(adapter.slug) or getattr(adapter, "paid_only", False)
+    # provider-marked paid even when hasPrereleases is false; for every other
+    # platform the flag is forced off so no stale paid marking leaks in.
+    allow_paid = platform_has_prereleases(adapter.slug) or getattr(adapter, "paid_only", False)
     if platform_has_prereleases(adapter.slug):
-        normalized = detect_previews(
+        normalized = detect_paid(
             normalized,
             now=reference_time or datetime.now(UTC),
             # Providers with an authoritative prerelease marking opt out of inferring a
-            # preview from the catalogue drop's lead (Joyn: "Vor TV" is not "Vorab").
-            infer_catalog_previews=getattr(adapter, "infers_catalog_previews", True),
+            # paid content from the catalogue drop's lead (Joyn: "Vor TV" is not "Vorab").
+            infer_catalog_paid=getattr(adapter, "infers_catalog_paid", True),
         )
     provider = await session.scalar(select(Provider).where(Provider.slug == adapter.slug))
     if provider is None:
@@ -343,7 +343,7 @@ async def import_series(
             EpisodeRelease.release_type,
             EpisodeRelease.release_at,
             EpisodeRelease.external_id,
-            EpisodeRelease.preview,
+            EpisodeRelease.paid,
             EpisodeRelease.rerun,
         )
         .join(Episode, Episode.id == EpisodeRelease.episode_id)
@@ -358,11 +358,11 @@ async def import_series(
         release_type,
         release_at,
         release_external_id,
-        preview,
+        paid,
         rerun,
     ) in release_rows:
         existing_releases[episode_id].append(
-            (release_type, release_at, release_external_id, preview, rerun)
+            (release_type, release_at, release_external_id, paid, rerun)
         )
     # Capture the dates already stored so a reimport keeps them instead of re-dating
     # episodes. A date derived from the provider's payload (for example RTL+'s
@@ -493,7 +493,7 @@ async def import_series(
     # time, which would surface it in today's calendar. Once a higher season exists such a
     # season is obsolete: episodes that still have no provider date are skipped entirely
     # instead of being imported at the import-run time. A date that was merely derived
-    # rather than read from the API (for example an RTL+ preview anchor) is a real date and
+    # rather than read from the API (for example an RTL+ Auftakt anchor) is a real date and
     # is kept, so only ``placeholder`` releases count as "no date found".
     existing_season_numbers = {
         season.number for season in existing_seasons if season.number is not None
@@ -634,7 +634,7 @@ async def import_series(
             )
 
             for normalized_release in effective_releases:
-                # Reruns are a linear-TV concept. On-demand releases, including previews,
+                # Reruns are a linear-TV concept. On-demand releases, including paid drops,
                 # are never reruns.
                 release_key = (
                     normalized_season.external_id,
@@ -706,7 +706,7 @@ async def import_series(
                         available_until=normalized_release.available_until,
                         url=release_url,
                         rerun=release_is_rerun,
-                        preview=normalized_release.preview and allow_previews,
+                        paid=normalized_release.paid and allow_paid,
                         date_from_api=normalized_release.date_from_api,
                     )
                     session.add(release)
@@ -722,7 +722,7 @@ async def import_series(
                     if release_url is not None:
                         release.url = release_url
                     release.rerun = release_is_rerun
-                    release.preview = normalized_release.preview and allow_previews
+                    release.paid = normalized_release.paid and allow_paid
                     release.date_from_api = (
                         release.date_from_api or normalized_release.date_from_api
                     )

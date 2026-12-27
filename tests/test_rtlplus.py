@@ -28,7 +28,7 @@ def stream(release_at: datetime, *, external_id: str) -> NormalizedEpisode:
     )
 
 
-def test_epg_does_not_mark_same_day_drop_of_premiered_episode_as_preview() -> None:
+def test_epg_does_not_mark_same_day_drop_of_premiered_episode_as_paid() -> None:
     provider = RTLPlusProvider.__new__(RTLPlusProvider)
     event = RTLPlusProvider._epg_event(
         {
@@ -48,12 +48,12 @@ def test_epg_does_not_mark_same_day_drop_of_premiered_episode_as_preview() -> No
     ]
 
     # The drop falls a week after the episode's own premiere: it is the regular drop
-    # cadence, not an exclusive streaming preview.
-    seasons, _ = provider._mark_previews(seasons, event, 1, premieres={1: event.start})
-    assert seasons[0].episodes[0].releases[0].preview is False
+    # cadence, not an exclusive streaming paid.
+    seasons, _ = provider._mark_paid(seasons, event, 1, premieres={1: event.start})
+    assert seasons[0].episodes[0].releases[0].paid is False
 
 
-def test_epg_does_not_mark_cadence_drop_as_preview_of_an_unrelated_episode() -> None:
+def test_epg_does_not_mark_cadence_drop_as_paid_of_an_unrelated_episode() -> None:
     provider = RTLPlusProvider.__new__(RTLPlusProvider)
     event = RTLPlusProvider._epg_event(
         {
@@ -75,17 +75,17 @@ def test_epg_does_not_mark_cadence_drop_as_preview_of_an_unrelated_episode() -> 
     ]
 
     # Episode 6's drop shares the day with the premiere of episode 9, but its own
-    # premiere already aired on 10-07: the drop is its regular cadence, not a preview.
-    seasons, _ = provider._mark_previews(
+    # premiere already aired on 10-07: the drop is its regular cadence, not paid.
+    seasons, _ = provider._mark_paid(
         seasons,
         event,
         9,
         premieres={9: event.start, 6: datetime(2026, 10, 7, 20, 15, 0, tzinfo=VIENNA)},
     )
-    assert seasons[0].episodes[0].releases[0].preview is False
+    assert seasons[0].episodes[0].releases[0].paid is False
 
 
-def test_epg_marks_same_day_drop_as_preview_when_the_episode_has_no_airing() -> None:
+def test_epg_marks_same_day_drop_as_paid_when_the_episode_has_no_airing() -> None:
     provider = RTLPlusProvider.__new__(RTLPlusProvider)
     event = RTLPlusProvider._epg_event(
         {
@@ -105,9 +105,9 @@ def test_epg_marks_same_day_drop_as_preview_when_the_episode_has_no_airing() -> 
     ]
 
     # Episode 1 never airs itself; its same-day drop before another episode's premiere is
-    # the known same-day preview pattern.
-    seasons, _ = provider._mark_previews(seasons, event, 2, premieres={2: event.start})
-    assert seasons[0].episodes[0].releases[0].preview is True
+    # the known same-day paid pattern.
+    seasons, _ = provider._mark_paid(seasons, event, 2, premieres={2: event.start})
+    assert seasons[0].episodes[0].releases[0].paid is True
 
 
 def test_normalizes_layout_items_and_schedule() -> None:
@@ -292,8 +292,8 @@ async def test_epg_adds_premiere_and_night_repeat_before_now() -> None:
     ]
 
 
-async def test_epg_marks_earlier_catalog_release_as_preview() -> None:
-    endpoint = "https://rtlplus-test.example/guidetv-preview"
+async def test_epg_marks_earlier_catalog_release_as_paid() -> None:
+    endpoint = "https://rtlplus-test.example/guidetv-paid"
 
     async def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(
@@ -301,7 +301,7 @@ async def test_epg_marks_earlier_catalog_release_as_preview() -> None:
             json={
                 "rtlde_rtl": [
                     {
-                        "code": "demo-preview",
+                        "code": "demo-paid",
                         "title": "Demo series",
                         "subtitle": "Folge 6 (2026)",
                         "diffusion_start_date": "2026-10-06 20:15:00",
@@ -348,18 +348,18 @@ async def test_epg_marks_earlier_catalog_release_as_preview() -> None:
     finally:
         await client.aclose()
 
-    # The same-day catalogue drop is flagged as a preview; the readable number (6) is
+    # The same-day catalogue drop is flagged as paid; the readable number (6) is
     # not in the catalogue, so the airing becomes a new dated episode of the running
     # season (dateFromApi=true) instead of being attached to episode 3.
     episodes = {episode.number: episode for episode in result.seasons[0].episodes}
     assert set(episodes) == {3, 6}
-    assert episodes[3].releases[0].preview is True
+    assert episodes[3].releases[0].paid is True
     assert episodes[6].releases[0].release_type is ReleaseType.TV_BROADCAST
     assert episodes[6].releases[0].date_from_api is True
 
 
-async def test_epg_marks_catalog_release_days_before_broadcast_as_preview() -> None:
-    endpoint = "https://rtlplus-test.example/guidetv-preview-days-apart"
+async def test_epg_marks_catalog_release_days_before_broadcast_as_paid() -> None:
+    endpoint = "https://rtlplus-test.example/guidetv-paid-days-apart"
 
     async def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(
@@ -367,7 +367,7 @@ async def test_epg_marks_catalog_release_days_before_broadcast_as_preview() -> N
             json={
                 "rtlde_rtl": [
                     {
-                        "code": "demo-preview-days-apart",
+                        "code": "demo-paid-days-apart",
                         "title": "Demo series",
                         "subtitle": "Folge 7",
                         "diffusion_start_date": "2026-10-13 20:15:00",
@@ -416,8 +416,8 @@ async def test_epg_marks_catalog_release_days_before_broadcast_as_preview() -> N
 
     releases = result.seasons[0].episodes[0].releases
     # The broadcast is far from the catalogue date, so it survives as its own TV
-    # release; the catalogue release keeps its preview flag.
-    assert any(r.release_type is ReleaseType.STREAMING and r.preview for r in releases)
+    # release; the catalogue release keeps its paid flag.
+    assert any(r.release_type is ReleaseType.STREAMING and r.paid for r in releases)
     assert any(r.release_type is ReleaseType.TV_BROADCAST for r in releases)
 
 
@@ -491,15 +491,15 @@ async def test_epg_drops_numbered_broadcast_already_dated_in_catalog() -> None:
         await client.aclose()
 
     episodes = {episode.number: episode for episode in result.seasons[0].episodes}
-    # Both catalogue releases are previews (same-day/days-ahead). The numbered airing
+    # Both catalogue releases are paid (same-day/days-ahead). The numbered airing
     # is far from the catalogue date, so it survives as its own TV release.
-    assert episodes[7].releases[0].preview is True
+    assert episodes[7].releases[0].paid is True
     assert any(release.release_type is ReleaseType.TV_BROADCAST for release in episodes[7].releases)
-    assert episodes[8].releases[0].preview is True
+    assert episodes[8].releases[0].paid is True
 
 
-async def test_epg_does_not_mark_already_aired_catalog_release_as_preview() -> None:
-    endpoint = "https://rtlplus-test.example/guidetv-no-preview-after-premiere"
+async def test_epg_does_not_mark_already_aired_catalog_release_as_paid() -> None:
+    endpoint = "https://rtlplus-test.example/guidetv-no-paid-after-premiere"
 
     async def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(
@@ -562,13 +562,13 @@ async def test_epg_does_not_mark_already_aired_catalog_release_as_preview() -> N
     streaming = next(
         release for release in episode.releases if release.release_type is ReleaseType.STREAMING
     )
-    assert streaming.preview is False
+    assert streaming.paid is False
 
 
-async def test_epg_does_not_mark_aired_season_start_as_preview() -> None:
+async def test_epg_does_not_mark_aired_season_start_as_paid() -> None:
     # A new season that started last week published its first episodes on demand before
     # the linear premiere; once that premiere has aired, the drops are the regular
-    # releases and must not stay flagged as previews.
+    # releases and must not stay flagged as paid.
     endpoint = "https://rtlplus-test.example/guidetv-season-start"
 
     async def handler(request: httpx.Request) -> httpx.Response:
@@ -650,7 +650,7 @@ async def test_epg_does_not_mark_aired_season_start_as_preview() -> None:
         streaming = next(
             release for release in episode.releases if release.release_type is ReleaseType.STREAMING
         )
-        assert streaming.preview is False
+        assert streaming.paid is False
         # The airing is far from the catalogue drop, so it survives as its own TV release.
         assert any(release.release_type is ReleaseType.TV_BROADCAST for release in episode.releases)
 
@@ -1124,7 +1124,7 @@ def test_normalize_uses_weekday_block_order_not_highest_episode_number() -> None
     )
 
 
-def test_normalize_does_not_assume_premium_previews_for_other_programmes() -> None:
+def test_normalize_does_not_assume_paid_for_other_programmes() -> None:
     result = RTLPlusProvider._normalize(
         RTLPlusProvider.__new__(RTLPlusProvider),
         "11169",
@@ -1382,7 +1382,7 @@ def test_episode_public_url_unwraps_locked_target() -> None:
     )
 
 
-async def test_season_anchors_read_upload_date_from_public_preview_page() -> None:
+async def test_season_anchors_read_upload_date_from_public_auftakt_page() -> None:
     pages = [
         {
             "entity": {"id": "4267", "metadata": {"title": "Temptation Island VIP"}},

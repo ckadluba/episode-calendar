@@ -46,7 +46,7 @@ development).
 ## Settings that are synchronized
 
 - Selected and known series (`series_selection`)
-- Per-platform preview preferences (`preview_preferences`)
+- Per-platform paid preferences (`paid_preferences`)
 - Seen/watched episodes (`seen_episode_ids`)
 
 The client compares the server state with the local state after login:

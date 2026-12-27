@@ -121,7 +121,7 @@ class RTLPlusProvider:
     parsed from the SEO markdown schedule table or the newer weekly cadence format.
     """
 
-    infers_catalog_previews = False
+    infers_catalog_paid = False
     _epg_tasks: ClassVar[dict[tuple[str, str, date], asyncio.Task[tuple[_EpgEvent, ...]]]] = {}
 
     def __init__(
@@ -194,7 +194,7 @@ class RTLPlusProvider:
 
         The catalogue stays authoritative for dates, season/episode metadata and links.
         RTL+'s EPG marks catalogue releases that drop before the linear broadcast as
-        previews, then feeds the airings into the shared merger: undated catalogue
+        paid, then feeds the airings into the shared merger: undated catalogue
         episodes get a date, announced episodes of the running season are filled or
         created, and off-slot airings become reruns.
         """
@@ -235,7 +235,7 @@ class RTLPlusProvider:
             ):
                 premieres[number] = event.start
         for event in matching:
-            seasons, _target = self._mark_previews(
+            seasons, _target = self._mark_paid(
                 seasons,
                 event,
                 self._epg_episode_number(event),
@@ -264,7 +264,7 @@ class RTLPlusProvider:
             logger=logger,
         )
 
-    def _mark_previews(
+    def _mark_paid(
         self,
         seasons: list[NormalizedSeason],
         event: _EpgEvent,
@@ -276,24 +276,24 @@ class RTLPlusProvider:
         """Flag catalog releases earlier than the episode's linear premiere.
 
         RTL+ publishes the stream up to a week before the first airing: a catalog drop
-        strictly earlier than the episode's own premiere is a preview, even when the two
+        strictly earlier than the episode's own premiere is paid, even when the two
         dates are several days apart. The central merger no longer attaches broadcasts to
         dated catalog episodes, so ``premieres`` supplies that premiere time from the guide
         (the earliest airing per episode number). A drop that only precedes an incidental
         same-day event — or falls after the episode's own premiere — is the regular drop
-        cadence, never a preview. Episodes without a premiere fall back to the airing at
-        hand, which preserves the known same-day preview pattern when the EPG labels a
+        cadence, never paid. Episodes without a premiere fall back to the airing at
+        hand, which preserves the known same-day paid pattern when the EPG labels a
         different episode number.
 
-        A preview announces an episode that has not aired yet. ``now`` is the import
+        A paid release announces an episode that has not aired yet. ``now`` is the import
         reference time; once the linear premiere is no longer in the future, a drop in
         front of it is the regular release cadence that already happened, so the episode
-        must not stay flagged as a preview.
+        must not stay flagged as paid.
         """
 
         def upcoming(premiere: datetime) -> bool:
             # Without a reference time callers that pin the premieres themselves stay on
-            # the preview side of the policy; imports always pass the current time.
+            # the paid side of the policy; imports always pass the current time.
             return now is None or premiere > now
 
         for candidate in tuple(episode for season in seasons for episode in season.episodes):
@@ -301,10 +301,10 @@ class RTLPlusProvider:
             if not upcoming(premiere):
                 continue
             updated_releases = tuple(
-                existing.model_copy(update={"preview": True})
+                existing.model_copy(update={"paid": True})
                 if (
                     existing.release_type is ReleaseType.STREAMING
-                    and not existing.preview
+                    and not existing.paid
                     and existing.release_at.date() == premiere.date()
                     and existing.release_at < premiere
                     and not any(
@@ -328,10 +328,10 @@ class RTLPlusProvider:
         if target is not None:
             reference = premieres.get(target.number) or premiere
             updated_releases = tuple(
-                existing.model_copy(update={"preview": True})
+                existing.model_copy(update={"paid": True})
                 if (
                     existing.release_type is ReleaseType.STREAMING
-                    and not existing.preview
+                    and not existing.paid
                     and timedelta(0) < reference - existing.release_at <= EPG_LOOKAHEAD
                     and not any(
                         other.release_type is ReleaseType.TV_BROADCAST
@@ -369,9 +369,9 @@ class RTLPlusProvider:
     def _catalog_slots(self, season: NormalizedSeason | None) -> tuple[Slot, ...]:
         """Fallback slots from the running season's catalogue release times.
 
-        This is the RTL+ counterpart to Joyn's catalogue-derived slots, but preview
+        This is the RTL+ counterpart to Joyn's catalogue-derived slots, but paid
         releases count as slot sources too: RTL+ drops the stream on the same weekday and
-        time as the linear broadcast, and those releases are flagged as previews exactly
+        time as the linear broadcast, and those releases are flagged as paid exactly
         when an EPG event was seen.
         """
 
@@ -642,11 +642,11 @@ class RTLPlusProvider:
         pages: list[dict[str, Any]],
         series_url: str | None,
     ) -> dict[int, datetime]:
-        """Read the premiere anchor for completed seasons from RTL+'s "Auftakt" previews.
+        """Read the premiere anchor for completed seasons from RTL+'s "Auftakt" pages.
 
         RTL+'s JSON catalogue exposes no broadcast dates for a season once it has ended,
-        but each season's "Der Auftakt von Staffel N" preview clip carries a real
-        ``uploadDate`` on its public page. That preview drops exactly one week before
+        but each season's "Der Auftakt von Staffel N" clip carries a real
+        ``uploadDate`` on its public page. That clip drops exactly one week before
         episode 1, so the season's episodes stream weekly from ``anchor + 1 week``.
         """
 
@@ -656,9 +656,9 @@ class RTLPlusProvider:
         for season_number, url in self._sneak_peek_anchors(pages, series_url).items():
             try:
                 anchor = await self._fetch_upload_date(client, url)
-            except Exception as exc:  # A missing preview must not fail the catalogue import.
+            except Exception as exc:  # A missing Auftakt clip must not fail the catalogue import.
                 logger.warning(
-                    "RTL+ anchor preview unavailable for Staffel %s: %s", season_number, exc
+                    "RTL+ Auftakt anchor unavailable for Staffel %s: %s", season_number, exc
                 )
                 continue
             if anchor is not None:
@@ -791,8 +791,7 @@ class RTLPlusProvider:
         RTL+ wraps paid episodes in a ``value_lock`` chain with
         ``reason == "requireSubscription"`` (and a ``premium-videos`` upsell
         product). Consent-only locks (``requireConsent``) remain free. The field
-        is stored in the existing ``preview`` flag as an interim "paid" marker
-        until a dedicated paid field exists.
+        is stored in the ``paid`` flag.
         """
 
         target: Any = (raw.get("action") or {}).get("target")
@@ -1173,7 +1172,7 @@ class RTLPlusProvider:
                                 release_date_from_api = False
                     elif season_anchors and season_number in season_anchors:
                         # A completed season exposes no broadcast dates through RTL+'s JSON
-                        # catalogue. Its "Auftakt" preview publishes the premiere week:
+                        # catalogue. Its "Auftakt" clip publishes the premiere week:
                         # episode 1 streams one week later and the season continues weekly.
                         # The date is derived rather than read from the catalogue, so it is
                         # not flagged as API-sourced.
@@ -1191,7 +1190,7 @@ class RTLPlusProvider:
                     release_tuple = (
                         (
                             first_seen_release(datetime.now(UTC), url=series_url).model_copy(
-                                update={"preview": requires_subscription}
+                                update={"paid": requires_subscription}
                             ),
                         )
                         if release_at is None
@@ -1201,7 +1200,7 @@ class RTLPlusProvider:
                                 release_at=release_at,
                                 url=series_url,
                                 date_from_api=release_date_from_api,
-                                preview=requires_subscription,
+                                paid=requires_subscription,
                             ),
                         )
                     )

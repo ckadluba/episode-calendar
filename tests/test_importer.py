@@ -115,9 +115,9 @@ class DurationProvider:
 class StreamingAndTvProvider:
     slug = "joyn"
 
-    def __init__(self, include_tv: bool = True, preview: bool = False) -> None:
+    def __init__(self, include_tv: bool = True, paid: bool = False) -> None:
         self._include_tv = include_tv
-        self._preview = preview
+        self._paid = paid
 
     async def fetch_series(self, external_id: str) -> NormalizedSeries:
         releases = [
@@ -126,7 +126,7 @@ class StreamingAndTvProvider:
                 release_type=ReleaseType.STREAMING,
                 release_at=datetime(2026, 9, 6, 18, 30, tzinfo=UTC),
                 url="https://www.joyn.at/episode",
-                preview=self._preview,
+                paid=self._paid,
             )
         ]
         if self._include_tv:
@@ -203,17 +203,15 @@ async def test_import_drops_tv_release_when_real_catalog_streaming_exists(
     assert releases[0].release_type is ReleaseType.STREAMING
 
 
-async def test_import_drops_tv_release_when_catalog_streaming_is_preview(
+async def test_import_drops_tv_release_when_catalog_streaming_is_paid(
     db_session: AsyncSession,
 ) -> None:
-    await import_series(
-        db_session, StreamingAndTvProvider(include_tv=True, preview=True), "ignored"
-    )
+    await import_series(db_session, StreamingAndTvProvider(include_tv=True, paid=True), "ignored")
 
     releases = list(await db_session.scalars(select(EpisodeRelease)))
     assert len(releases) == 1
     assert releases[0].release_type is ReleaseType.STREAMING
-    assert releases[0].preview is True
+    assert releases[0].paid is True
 
 
 async def test_import_keeps_tv_release_for_placeholder_only_streaming(
@@ -415,7 +413,7 @@ async def test_rerun_release_does_not_flip_regular_broadcast(db_session: AsyncSe
     assert [release.rerun for release in releases] == [True, False]
 
 
-async def test_catalog_preview_and_tv_release_are_not_reruns(
+async def test_catalog_paid_and_tv_release_are_not_reruns(
     db_session: AsyncSession,
 ) -> None:
     class JoynCatalogProvider:
@@ -438,7 +436,7 @@ async def test_catalog_preview_and_tv_release_are_not_reruns(
                                     NormalizedEpisodeRelease(
                                         release_type=ReleaseType.STREAMING,
                                         release_at=datetime(2026, 10, 10, 0, 15, tzinfo=UTC),
-                                        preview=True,
+                                        paid=True,
                                     ),
                                     NormalizedEpisodeRelease(
                                         release_type=ReleaseType.TV_BROADCAST,
@@ -458,11 +456,11 @@ async def test_catalog_preview_and_tv_release_are_not_reruns(
     )
     assert len(releases) == 1
     assert releases[0].release_type is ReleaseType.STREAMING
-    assert [release.preview for release in releases] == [True]
+    assert [release.paid for release in releases] == [True]
     assert [release.rerun for release in releases] == [False]
 
 
-async def test_streaming_before_own_broadcast_is_flagged_as_preview(
+async def test_streaming_before_own_broadcast_is_flagged_as_paid(
     db_session: AsyncSession,
 ) -> None:
     class EarlyDropProvider:
@@ -509,16 +507,16 @@ async def test_streaming_before_own_broadcast_is_flagged_as_preview(
         await db_session.scalars(select(EpisodeRelease).order_by(EpisodeRelease.release_at))
     )
     assert [release.release_type for release in releases] == [ReleaseType.STREAMING]
-    assert [release.preview for release in releases] == [True]
+    assert [release.paid for release in releases] == [True]
     assert [release.rerun for release in releases] == [False]
 
 
-async def test_joyn_free_early_drop_is_not_inferred_as_preview(
+async def test_joyn_free_early_drop_is_not_inferred_as_paid(
     db_session: AsyncSession,
 ) -> None:
     class JoynProviderWithoutInference:
         slug = "joyn"
-        infers_catalog_previews = False
+        infers_catalog_paid = False
 
         async def fetch_series(self, external_id: str) -> NormalizedSeries:
             return NormalizedSeries(
@@ -564,11 +562,11 @@ async def test_joyn_free_early_drop_is_not_inferred_as_preview(
     # "Vor TV" is not a prerelease, so the early drop stays regular. The TV broadcast
     # is dropped because a real catalogue streaming release exists.
     assert [release.release_type for release in releases] == [ReleaseType.STREAMING]
-    assert [release.preview for release in releases] == [False]
+    assert [release.paid for release in releases] == [False]
     assert [release.rerun for release in releases] == [False]
 
 
-async def test_streaming_before_already_aired_broadcast_is_not_a_preview(
+async def test_streaming_before_already_aired_broadcast_is_not_paid(
     db_session: AsyncSession,
 ) -> None:
     class EarlyDropAiredProvider:
@@ -614,14 +612,14 @@ async def test_streaming_before_already_aired_broadcast_is_not_a_preview(
         await db_session.scalars(select(EpisodeRelease).order_by(EpisodeRelease.release_at))
     )
     # The broadcast already aired, so the earlier drop is a regular early release and
-    # must not be flagged as a preview anymore. The TV broadcast is dropped because a
+    # must not be flagged as paid anymore. The TV broadcast is dropped because a
     # real catalogue streaming release exists.
     assert [release.release_type for release in releases] == [ReleaseType.STREAMING]
-    assert [release.preview for release in releases] == [False]
+    assert [release.paid for release in releases] == [False]
     assert [release.rerun for release in releases] == [False]
 
 
-async def test_first_airing_after_preview_drop_is_the_premiere(
+async def test_first_airing_after_paid_drop_is_the_premiere(
     db_session: AsyncSession,
 ) -> None:
     class AttachedRerunProvider:
@@ -675,10 +673,10 @@ async def test_first_airing_after_preview_drop_is_the_premiere(
     releases = list(
         await db_session.scalars(select(EpisodeRelease).order_by(EpisodeRelease.release_at))
     )
-    # Preview marking is decided before TV suppression; once a real catalogue streaming
+    # Paid marking is decided before TV suppression; once a real catalogue streaming
     # release exists, TV broadcasts are dropped.
     assert [release.release_type for release in releases] == [ReleaseType.STREAMING]
-    assert [release.preview for release in releases] == [True]
+    assert [release.paid for release in releases] == [True]
     assert [release.rerun for release in releases] == [False]
 
 
@@ -705,7 +703,7 @@ async def test_known_premiere_keeps_provider_rerun_flags(
                                     NormalizedEpisodeRelease(
                                         release_type=ReleaseType.STREAMING,
                                         release_at=datetime(2026, 10, 16, 18, 15, tzinfo=UTC),
-                                        preview=True,
+                                        paid=True,
                                     ),
                                     # An off-slot special airing before the known premiere.
                                     NormalizedEpisodeRelease(
@@ -735,11 +733,11 @@ async def test_known_premiere_keeps_provider_rerun_flags(
     # The tree already knows the regular airing; once a real catalogue streaming
     # release exists, TV broadcasts are dropped.
     assert [release.release_type for release in releases] == [ReleaseType.STREAMING]
-    assert [release.preview for release in releases] == [True]
+    assert [release.paid for release in releases] == [True]
     assert [release.rerun for release in releases] == [False]
 
 
-async def test_same_day_broadcast_lead_is_not_a_preview(
+async def test_same_day_broadcast_lead_is_not_paid(
     db_session: AsyncSession,
 ) -> None:
     class SameDayDropProvider:
@@ -780,13 +778,13 @@ async def test_same_day_broadcast_lead_is_not_a_preview(
     releases = list(
         await db_session.scalars(select(EpisodeRelease).order_by(EpisodeRelease.release_at))
     )
-    # A drop minutes before the broadcast is the regular release cadence, not a preview.
+    # A drop minutes before the broadcast is the regular release cadence, not paid.
     # The TV broadcast is dropped because a real catalogue streaming release exists.
     assert [release.release_type for release in releases] == [ReleaseType.STREAMING]
-    assert [release.preview for release in releases] == [False]
+    assert [release.paid for release in releases] == [False]
 
 
-async def test_broadcast_weeks_after_drop_is_not_a_preview(
+async def test_broadcast_weeks_after_drop_is_not_paid(
     db_session: AsyncSession,
 ) -> None:
     class RegularModelProvider:
@@ -827,13 +825,13 @@ async def test_broadcast_weeks_after_drop_is_not_a_preview(
     releases = list(
         await db_session.scalars(select(EpisodeRelease).order_by(EpisodeRelease.release_at))
     )
-    # Streaming four weeks ahead of TV is the platform's regular model, not a preview.
+    # Streaming four weeks ahead of TV is the platform's regular model, not paid.
     # The TV broadcast is dropped because a real catalogue streaming release exists.
     assert [release.release_type for release in releases] == [ReleaseType.STREAMING]
-    assert [release.preview for release in releases] == [False]
+    assert [release.paid for release in releases] == [False]
 
 
-async def test_broadcast_before_drop_is_not_a_preview(
+async def test_broadcast_before_drop_is_not_paid(
     db_session: AsyncSession,
 ) -> None:
     class AiringFirstProvider:
@@ -877,10 +875,10 @@ async def test_broadcast_before_drop_is_not_a_preview(
     # regular release. The TV broadcast is dropped because a real catalogue streaming
     # release exists.
     assert [release.release_type for release in releases] == [ReleaseType.STREAMING]
-    assert [release.preview for release in releases] == [False]
+    assert [release.paid for release in releases] == [False]
 
 
-async def test_preview_detection_requires_platform_prereleases(
+async def test_paid_detection_requires_platform_prereleases(
     db_session: AsyncSession,
 ) -> None:
     class ArdEarlyDropProvider:
@@ -923,10 +921,10 @@ async def test_preview_detection_requires_platform_prereleases(
     # The TV broadcast is dropped because a real catalogue streaming release exists.
     assert len(releases) == 1
     assert releases[0].release_type is ReleaseType.STREAMING
-    assert [release.preview for release in releases] == [False]
+    assert [release.paid for release in releases] == [False]
 
 
-async def test_previews_are_not_persisted_without_prereleases(
+async def test_paid_flags_are_not_persisted_without_prereleases(
     db_session: AsyncSession,
 ) -> None:
     class ArdCatalogProvider:
@@ -949,7 +947,7 @@ async def test_previews_are_not_persisted_without_prereleases(
                                     NormalizedEpisodeRelease(
                                         release_type=ReleaseType.STREAMING,
                                         release_at=datetime(2026, 10, 10, 0, 15, tzinfo=UTC),
-                                        preview=True,
+                                        paid=True,
                                     ),
                                 ),
                             ),
@@ -962,10 +960,10 @@ async def test_previews_are_not_persisted_without_prereleases(
 
     release = await db_session.scalar(select(EpisodeRelease))
     assert release is not None
-    assert release.preview is False
+    assert release.paid is False
 
 
-async def test_paid_only_adapter_keeps_preview_without_prereleases(
+async def test_paid_only_adapter_keeps_paid_without_prereleases(
     db_session: AsyncSession,
 ) -> None:
     class PaidOnlyCatalogProvider:
@@ -989,7 +987,7 @@ async def test_paid_only_adapter_keeps_preview_without_prereleases(
                                     NormalizedEpisodeRelease(
                                         release_type=ReleaseType.STREAMING,
                                         release_at=datetime(2026, 10, 10, 0, 15, tzinfo=UTC),
-                                        preview=True,
+                                        paid=True,
                                     ),
                                 ),
                             ),
@@ -1002,7 +1000,7 @@ async def test_paid_only_adapter_keeps_preview_without_prereleases(
 
     release = await db_session.scalar(select(EpisodeRelease))
     assert release is not None
-    assert release.preview is True
+    assert release.paid is True
 
 
 async def test_old_on_demand_release_is_not_marked_as_rerun(
@@ -1084,7 +1082,7 @@ async def test_only_tv_release_persists_normalized_rerun_flag(
                                     NormalizedEpisodeRelease(
                                         release_type=ReleaseType.STREAMING,
                                         release_at=datetime(2026, 10, 10, tzinfo=UTC),
-                                        preview=True,
+                                        paid=True,
                                         rerun=True,
                                     ),
                                     NormalizedEpisodeRelease(
@@ -1222,10 +1220,10 @@ async def test_out_of_order_episodes_are_not_marked_as_reruns(
     assert releases == {"ep-5-id": False, "ep-3-id": False}
 
 
-async def test_out_of_order_preview_is_not_marked_as_rerun(
+async def test_out_of_order_paid_drop_is_not_marked_as_rerun(
     db_session: AsyncSession,
 ) -> None:
-    class PreviewProvider:
+    class PaidProvider:
         slug = "ardmediathek"
 
         async def fetch_series(self, external_id: str) -> NormalizedSeries:
@@ -1336,7 +1334,7 @@ async def test_out_of_order_preview_is_not_marked_as_rerun(
 
     await import_series(
         db_session,
-        PreviewProvider(),
+        PaidProvider(),
         "ignored",
         reference_time=datetime(2026, 10, 30, tzinfo=UTC),
     )
@@ -2507,7 +2505,7 @@ async def test_import_skips_undated_episodes_in_obsolete_season(
 async def test_import_keeps_stored_date_when_provider_derives_new_one(
     db_session: AsyncSession,
 ) -> None:
-    # A date that was derived (for example an RTL+ preview anchor) clears ``date_from_api``
+    # A date that was derived (for example an RTL+ Auftakt anchor) clears ``date_from_api``
     # but is a real date: it must survive the obsolete-season filter and must replace an
     # earlier discovery-time placeholder instead of being overwritten by it.
     class DerivedDateProvider:

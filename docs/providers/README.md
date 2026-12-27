@@ -30,16 +30,15 @@ its specialties and deviations from it.
   catalogue cadence. Once the catalogue lists that season (it caught up after the earlier forecast),
   the airings continue it in airing order after its dated episodes instead of duplicating it.
 - **Cross-cutting policy (owned by the importer, not the adapters).** `importer/service.py` and
-  `providers/epg.py` implement rerun detection, preview detection for a catalogue drop that
-  precedes the episode's own broadcast (`detect_previews`: one day to two weeks of lead, only on
-  platforms whose `hasPrereleases` is `true`; adapters whose provider marks previews
-  authoritatively opt out of this inference with `infers_catalog_previews = False`), first-seen
+  `providers/epg.py` implement rerun detection, paid-marking inference for a catalogue drop that
+  precedes the episode's own broadcast (`detect_paid`: one day to two weeks of lead, only on
+  platforms whose `hasPrereleases` is `true`; adapters whose provider marks paid releases
+  authoritatively opt out of this inference with `infers_catalog_paid = False`), first-seen
   placeholder handling (an in-memory marker for a catalogue episode without a provider date), the
   rule that a derived date never re-dates a release whose date is already stored,
-  `preview` gating via the platform `hasPrereleases` flag (interim: `preview` is used as the
-  paid/subscription marker for providers that can detect it, e.g. Joyn `PLUS`/`PREMIUM`, RTL+
-  `requireSubscription`, and Amazon Prime where every release is paid; it still also carries
-  provider/catalogue preview markers where present),
+  `paid` gating via the platform `hasPrereleases` flag (`paid` marks paid/subscription
+  releases for providers that can detect them, e.g. Joyn `PLUS`/`PREMIUM`, RTL+
+  `requireSubscription`, and Amazon Prime where every release is paid),
   obsolete-season cleanup, cleanup of an
   EPG-inferred season that disappears from the guide again (a season the EPG announced before the
   catalogue listed it lives under the synthetic `epg:season:` identifier and loses its releases
@@ -51,7 +50,7 @@ its specialties and deviations from it.
   catalogue cannot date yet, so all `tv_broadcast` releases of such an episode are dropped while
   EPG-only episodes without a catalogue streaming release keep their scheduled airings. An EPG airing that cannot be attributed to an episode is never a
   rerun of an episode the catalogue still lists as subscriber-only: such airings premiere the
-  running season's preview-only episodes in airing and episode order, and only the surplus airings
+  running season's paid episodes in airing and episode order, and only the surplus airings
   stay reruns of the latest episode (`merge_epg()`).
 
 ## Shared helpers
@@ -74,12 +73,12 @@ its specialties and deviations from it.
 Configured series live in `config/series.json` (override with `SERIES_CONFIG_PATH`). The
 platform-level `hasPrereleases` flag (default `true`) declares whether the platform publishes early
 streaming prereleases; on providers whose platform sets it to `false`, imported releases are never
-marked as previews. On platforms that do publish them, an on-demand release that precedes the
-episode's own linear broadcast by one day to two weeks is marked as a preview by the importer even
-when the provider's catalogue carries no preview marking, unless the adapter sets
-`infers_catalog_previews = False` because its own marking is authoritative or the provider exposes
-an explicit paid/subscription signal. Interim note: the stored `preview` flag currently doubles as
-the paid/subscription marker in the UI/API filter ("Nur mit Abo").
+marked as paid. On platforms that do publish them, an on-demand release that precedes the
+episode's own linear broadcast by one day to two weeks is marked as paid by the importer even
+when the provider's catalogue carries no paid marking, unless the adapter sets
+`infers_catalog_paid = False` because its own marking is authoritative or the provider exposes
+an explicit paid/subscription signal. The stored `paid` flag drives the UI/API paid filter
+("Nur mit Abo").
 
 ## Providers
 
