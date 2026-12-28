@@ -89,10 +89,13 @@
       "name": "Channel 4",
       "hasPrereleases": false,
       "series": [
+        {"id": "apocalypse"},
         {"id": "8-out-of-10-cats-does-countdown"},
         {"id": "celebrity-gogglebox"},
         {"id": "taskmaster"},
-        {"id": "the-great-british-bake-off"}
+        {"id": "the-festive-pottery-throw-down"},
+        {"id": "the-great-british-bake-off"},
+        {"id": "the-great-british-bake-off-festive-specials"}
       ]
     },
     {
