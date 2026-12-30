@@ -69,11 +69,14 @@ jobs:
           -target=google_sql_database.app
           -target=google_sql_user.app
           -target=google_service_account.runtime
+          -target=google_service_account.import_runtime
           -target=google_project_iam_member.cloud_sql_client
+          -target=google_project_iam_member.cloud_sql_client_import
           -target=google_secret_manager_secret.database_url
           -target=google_secret_manager_secret.joyn_api_key
           -target=google_secret_manager_secret.rtlplus_client_secret
           -target=google_secret_manager_secret_iam_member.runtime
+          -target=google_secret_manager_secret_iam_member.import_runtime
           -target=google_project_iam_member.deploy
 
       - name: Build and push application image
@@ -103,7 +106,7 @@ jobs:
           --image="${IMAGE}"
           --region="${REGION}"
           --project="${PROJECT_ID}"
-          --service-account="${SERVICE_NAME}-runtime@${PROJECT_ID}.iam.gserviceaccount.com"
+          --service-account="${SERVICE_NAME}-import-runtime@${PROJECT_ID}.iam.gserviceaccount.com"
           --set-cloudsql-instances="${PROJECT_ID}:${REGION}:${SERVICE_NAME}-postgres"
           --set-secrets=DATABASE_URL=episode-calendar-database-url:latest,JOYN_API_KEY=episode-calendar-joyn-api-key:latest,RTLPLUS_OIDC_CLIENT_SECRET=episode-calendar-rtlplus-client-secret:latest
           --command=uv

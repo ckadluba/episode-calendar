@@ -65,13 +65,24 @@ resource "google_sql_user" "app" {
 
 resource "google_service_account" "runtime" {
   account_id   = "${var.service_name}-runtime"
-  display_name = "Episode Calendar Cloud Run runtime"
+  display_name = "Episode Calendar API and migration runtime"
+}
+
+resource "google_service_account" "import_runtime" {
+  account_id   = "${var.service_name}-import-runtime"
+  display_name = "Episode Calendar import runtime"
 }
 
 resource "google_project_iam_member" "cloud_sql_client" {
   project = var.project_id
   role    = "roles/cloudsql.client"
   member  = "serviceAccount:${google_service_account.runtime.email}"
+}
+
+resource "google_project_iam_member" "cloud_sql_client_import" {
+  project = var.project_id
+  role    = "roles/cloudsql.client"
+  member  = "serviceAccount:${google_service_account.import_runtime.email}"
 }
 
 resource "google_secret_manager_secret" "database_url" {
@@ -98,12 +109,21 @@ resource "google_secret_manager_secret" "rtlplus_client_secret" {
 resource "google_secret_manager_secret_iam_member" "runtime" {
   for_each = {
     database = google_secret_manager_secret.database_url.id
+  }
+  secret_id = each.value
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.runtime.email}"
+}
+
+resource "google_secret_manager_secret_iam_member" "import_runtime" {
+  for_each = {
+    database = google_secret_manager_secret.database_url.id
     joyn     = google_secret_manager_secret.joyn_api_key.id
     rtlplus  = google_secret_manager_secret.rtlplus_client_secret.id
   }
   secret_id = each.value
   role      = "roles/secretmanager.secretAccessor"
-  member    = "serviceAccount:${google_service_account.runtime.email}"
+  member    = "serviceAccount:${google_service_account.import_runtime.email}"
 }
 
 resource "google_cloud_run_v2_service" "app" {
@@ -121,24 +141,6 @@ resource "google_cloud_run_v2_service" "app" {
         value_source {
           secret_key_ref {
             secret  = google_secret_manager_secret.database_url.secret_id
-            version = "latest"
-          }
-        }
-      }
-      env {
-        name = "JOYN_API_KEY"
-        value_source {
-          secret_key_ref {
-            secret  = google_secret_manager_secret.joyn_api_key.secret_id
-            version = "latest"
-          }
-        }
-      }
-      env {
-        name = "RTLPLUS_OIDC_CLIENT_SECRET"
-        value_source {
-          secret_key_ref {
-            secret  = google_secret_manager_secret.rtlplus_client_secret.secret_id
             version = "latest"
           }
         }
