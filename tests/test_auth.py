@@ -18,6 +18,7 @@ from webauthn.helpers import bytes_to_base64url
 
 from episode_calendar.api.config import get_api_settings
 from episode_calendar.api.main import create_app
+from episode_calendar.api.rate_limit import auth_rate_limiter
 from episode_calendar.shared.db.models import (
     AuthChallenge,
     PasskeyCredential,
@@ -120,6 +121,13 @@ def auth_settings(monkeypatch):
     return settings
 
 
+@pytest.fixture(autouse=True)
+def reset_auth_rate_limiter():
+    auth_rate_limiter.reset()
+    yield
+    auth_rate_limiter.reset()
+
+
 def _client(db_session: AsyncSession) -> httpx.AsyncClient:
     app = create_app()
 
@@ -128,6 +136,21 @@ def _client(db_session: AsyncSession) -> httpx.AsyncClient:
 
     app.dependency_overrides[get_session] = override_session
     return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=ORIGIN)
+
+
+async def test_authentication_options_are_rate_limited(
+    db_session: AsyncSession, auth_settings
+) -> None:
+    auth_settings.auth_options_rate_limit = 2
+    auth_settings.auth_options_rate_window_seconds = 60
+    client = _client(db_session)
+
+    assert (await client.post("/api/v1/auth/authentication/options")).status_code == 200
+    assert (await client.post("/api/v1/auth/authentication/options")).status_code == 200
+    limited = await client.post("/api/v1/auth/authentication/options")
+
+    assert limited.status_code == 429
+    assert limited.headers["retry-after"]
 
 
 async def _register(client: httpx.AsyncClient) -> tuple[httpx.Response, VirtualPasskey]:

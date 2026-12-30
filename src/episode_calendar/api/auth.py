@@ -16,6 +16,7 @@ from webauthn.helpers import base64url_to_bytes, bytes_to_base64url
 from episode_calendar.api import webauthn
 from episode_calendar.api.config import get_api_settings
 from episode_calendar.api.deps import bearer_token, get_current_user
+from episode_calendar.api.rate_limit import auth_rate_limiter, client_identifier
 from episode_calendar.api.security import (
     generate_recovery_code,
     generate_salt,
@@ -195,12 +196,31 @@ def _passkey_metadata(credential: PasskeyCredential) -> PasskeyMetadata:
     )
 
 
+async def _check_rate_limit(
+    request: Request, *, scope: str, limit: int, window_seconds: int
+) -> None:
+    await auth_rate_limiter.check(
+        client=client_identifier(request),
+        scope=scope,
+        limit=limit,
+        window_seconds=window_seconds,
+    )
+
+
 @router.post("/registration/options")
 async def start_registration(
+    request: Request,
     session: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> dict[str, Any]:
     """Create a pending user id and options for a discoverable passkey."""
 
+    settings = get_api_settings()
+    await _check_rate_limit(
+        request,
+        scope="registration-options",
+        limit=settings.auth_options_rate_limit,
+        window_seconds=settings.auth_options_rate_window_seconds,
+    )
     user_id = uuid.uuid4()
     _, raw = await _store_challenge(session, kind="register", user_id=user_id)
     return webauthn.registration_options(
@@ -214,6 +234,13 @@ async def finish_registration(
     request: Request,
     session: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> AuthSessionWithRecovery:
+    settings = get_api_settings()
+    await _check_rate_limit(
+        request,
+        scope="registration-verify",
+        limit=settings.auth_verify_rate_limit,
+        window_seconds=settings.auth_verify_rate_window_seconds,
+    )
     credential = _credential_dict(payload)
     challenge = await _take_challenge(session, value=payload.challenge, kind="register")
     if challenge is None or challenge.user_id is None:
@@ -263,10 +290,18 @@ async def finish_registration(
 
 @router.post("/authentication/options")
 async def start_authentication(
+    request: Request,
     session: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> dict[str, Any]:
     """Issue a challenge for a discoverable credential, without an account name."""
 
+    settings = get_api_settings()
+    await _check_rate_limit(
+        request,
+        scope="authentication-options",
+        limit=settings.auth_options_rate_limit,
+        window_seconds=settings.auth_options_rate_window_seconds,
+    )
     _, raw = await _store_challenge(session, kind="authenticate", user_id=None)
     return webauthn.authentication_options(get_api_settings(), challenge=raw)
 
@@ -277,6 +312,13 @@ async def finish_authentication(
     request: Request,
     session: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> AuthSession:
+    settings = get_api_settings()
+    await _check_rate_limit(
+        request,
+        scope="authentication-verify",
+        limit=settings.auth_verify_rate_limit,
+        window_seconds=settings.auth_verify_rate_window_seconds,
+    )
     credential = _credential_dict(payload)
     challenge = await _take_challenge(session, value=payload.challenge, kind="authenticate")
     if challenge is None:
@@ -418,8 +460,16 @@ async def delete_passkey(
 @router.post("/recovery/verify", response_model=AuthSessionWithRecovery)
 async def recover_account(
     payload: RecoveryVerification,
+    request: Request,
     session: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> AuthSessionWithRecovery:
+    settings = get_api_settings()
+    await _check_rate_limit(
+        request,
+        scope="recovery-verify",
+        limit=settings.recovery_rate_limit,
+        window_seconds=settings.recovery_rate_window_seconds,
+    )
     code = payload.code.strip()
     if not code or len(code) > 128:
         raise _bad_recovery()
