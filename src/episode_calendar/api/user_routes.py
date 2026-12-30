@@ -10,8 +10,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from episode_calendar.api.deps import get_current_user
-from episode_calendar.shared.db.models import AuthChallenge, User, UserSettings
+from episode_calendar.api.deps import get_current_user, require_recent_reauthentication
+from episode_calendar.shared.db.models import AuthChallenge, User, UserSession, UserSettings
 from episode_calendar.shared.db.session import get_session
 
 router = APIRouter(prefix="/api/v1", tags=["account"])
@@ -147,6 +147,7 @@ async def write_settings(
 @router.delete("/me", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_account(
     user: User = Depends(get_current_user),  # noqa: B008
+    _: UserSession = Depends(require_recent_reauthentication),  # noqa: B008
     session: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> Response:
     """Delete the account, its credentials, sessions, recovery code, and settings."""

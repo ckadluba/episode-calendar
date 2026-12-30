@@ -20,7 +20,8 @@ dump cannot be used to sign in.
 4. If all devices are lost, **Recovery-Code eingeben** signs in and immediately issues a new code;
    the old one stops working. The old code is only shown until the dialog is closed.
 5. While signed in, the account dialog lists all passkeys, allows adding and removing credentials,
-   rotating the recovery code, signing out, and deleting the account.
+   rotating the recovery code, signing out, and deleting the account. Adding or removing passkeys,
+   rotating the recovery code, and deleting the account require a fresh passkey verification.
 
 Signing out clears the local session but keeps the browser's local preferences. Deleting the account
 removes the server-side account, passkeys, recovery code, sessions, and stored settings; the local
@@ -74,6 +75,8 @@ All endpoints are JSON and live under `/api/v1`. Authenticated requests use
 | `POST` | `/auth/registration/verify` | – | Verify the attestation; returns session + recovery code |
 | `POST` | `/auth/authentication/options` | – | Start a discoverable-credential assertion |
 | `POST` | `/auth/authentication/verify` | – | Verify the signature; returns a session |
+| `POST` | `/auth/reauthentication/options` | bearer | Start a recent passkey verification |
+| `POST` | `/auth/reauthentication/verify` | bearer | Verify the passkey for critical actions |
 | `POST` | `/auth/passkeys/options` | bearer | Creation options for another passkey |
 | `POST` | `/auth/passkeys` | bearer | Add a passkey; returns its metadata |
 | `GET` | `/auth/passkeys` | bearer | List passkey metadata |
@@ -136,6 +139,8 @@ fresh registration (or the email-era session while it is still valid).
 - **Recovery codes** are 32 random URL-safe characters, stored as a salted scrypt digest
   (`n=2^14`, `r=8`, `p=1`) with a short lookup prefix. They are single-use and rotated on every use.
 - **Session tokens** are 32 random bytes; only their SHA-256 digest is stored. Sessions last 30 days.
+  Critical account actions require a passkey verification from the last 10 minutes. Sessions created
+  with a recovery code must complete this step-up verification first.
   `last_seen_at` is refreshed at most once per hour to avoid a write on every request.
 - **Account deletion** removes credentials, recovery codes, challenges, sessions, and settings.
 
