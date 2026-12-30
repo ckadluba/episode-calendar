@@ -90,6 +90,22 @@ Invalid challenges, credentials, signatures, and recovery codes all return a gen
 The API never reveals whether an account or credential exists. Options and recovery codes expire or
 become unusable after one attempt.
 
+### Rate limiting
+
+The unauthenticated registration, passkey authentication, and recovery verification endpoints are
+rate-limited per client IP:
+
+| Endpoint | Limit |
+| --- | ---: |
+| `/auth/registration/options` | 10 requests/minute |
+| `/auth/authentication/options` | 10 requests/minute |
+| `/auth/registration/verify` | 5 requests/minute |
+| `/auth/authentication/verify` | 5 requests/minute |
+| `/auth/recovery/verify` | 5 requests/15 minutes |
+
+Exceeding a limit returns `429 Too Many Requests`. Clients should honor the `Retry-After` and
+`X-RateLimit-*` response headers before retrying.
+
 Settings are validated and bounded: at most 5,000 IDs per series list (`selected` and `known` are
 limited separately), 20,000 seen-episode IDs, and 100 platform preferences, each ID between 1 and
 100 characters. Unknown nested fields are rejected (`422`).
