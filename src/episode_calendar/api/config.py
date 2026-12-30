@@ -18,12 +18,6 @@ class ApiSettings(Settings):
     )
     auth_challenge_ttl_seconds: int = 300
     auth_session_ttl_days: int = 30
-    auth_options_rate_limit: int = 10
-    auth_options_rate_window_seconds: int = 60
-    auth_verify_rate_limit: int = 5
-    auth_verify_rate_window_seconds: int = 60
-    recovery_rate_limit: int = 5
-    recovery_rate_window_seconds: int = 900
 
 
 @lru_cache

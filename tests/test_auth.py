@@ -138,17 +138,13 @@ def _client(db_session: AsyncSession) -> httpx.AsyncClient:
     return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=ORIGIN)
 
 
-async def test_authentication_options_are_rate_limited(
-    db_session: AsyncSession, auth_settings
-) -> None:
-    auth_settings.auth_options_rate_limit = 2
-    auth_settings.auth_options_rate_window_seconds = 60
+async def test_authentication_options_are_rate_limited(db_session: AsyncSession) -> None:
     client = _client(db_session)
 
-    assert (await client.post("/api/v1/auth/authentication/options")).status_code == 200
-    assert (await client.post("/api/v1/auth/authentication/options")).status_code == 200
-    limited = await client.post("/api/v1/auth/authentication/options")
+    responses = [await client.post("/api/v1/auth/authentication/options") for _ in range(11)]
 
+    assert [response.status_code for response in responses[:10]] == [200] * 10
+    limited = responses[-1]
     assert limited.status_code == 429
     assert limited.headers["retry-after"]
 
