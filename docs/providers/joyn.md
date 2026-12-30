@@ -33,6 +33,8 @@ the [shared provider behavior](README.md) for everything it does *not* document 
 - **Duration** comes from `episode.video.duration` (integer seconds, ISO/text strings handled too),
   normalized to whole minutes; the field is requested with `video { duration }` in both the series
   and season queries (`joyn.py:61`, `joyn.py:88`, `joyn.py:524`).
+- **Mixed content (`hasPaidContent=true, hasFreeContent=true`).** Both the central paid policy
+  and provider marking apply.
 - **Paid means Joyn+.** A `PLUS`/`PREMIUM` badge marks an episode as paid,
   unconditionally, regardless of when it dropped or aired (`joyn.py:581`). Joyn's `PREVIEW`
   marking is *not* paid: it means "Vor TV", an episode that every logged-in Joyn account can

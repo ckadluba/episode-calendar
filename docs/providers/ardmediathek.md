@@ -6,6 +6,8 @@ configured `id` is the ARD element id (the long `Y3JpZDov...` base64 value), use
 
 ## Specialties and deviations
 
+- **Free-only (`paid=false`).** Configured with `hasPaidContent=false, hasFreeContent=true`:
+  the importer's central paid policy forces `paid=false` on every release.
 - **REST, not GraphQL; no credentials.** Catalogue `GET {ardmediathek_api_url}/{asset_id}` and
   programme `GET {ardmediathek_program_url}?day=` (`ardmediathek.py:104`, `ardmediathek.py:182`);
   episode descriptions come from each teaser's own `links.target.href`.

@@ -60,6 +60,8 @@
   from the EPG merge (`rtlplus.py:1110`). Its SEO markdown `_schedule()` parser understands three
   layouts (bold `Folge N` lines, a date table, and an `ab/startet` line expanded to 52 weekly
   episodes).
+- **Mixed content (`hasPaidContent=true, hasFreeContent=true`).** Both the central paid policy
+  and provider marking apply.
 - **Paid/subscription marking.** Episodes whose layout action carries a
   `value_lock.reason == "requireSubscription"` (or a `premium-videos` upsell product/permission) are
   emitted with `paid=true`. Consent-only locks (`requireConsent`) stay

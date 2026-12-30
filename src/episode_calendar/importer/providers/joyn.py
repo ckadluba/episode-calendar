@@ -163,8 +163,10 @@ class JoynProvider:
     supplied at runtime rather than stored in this repository.
     """
 
-    # Joyn marks subscriber-only episodes with PLUS/PREMIUM, so the importer must not
-    # infer paid content from a free "Vor TV" catalogue drop ahead of its linear airing.
+    # Joyn has both free and paid content (config: hasPaidContent=true,
+    # hasFreeContent=true). Joyn marks subscriber-only episodes with PLUS/PREMIUM,
+    # so the central paid policy must not infer paid content from a free "Vor TV"
+    # catalogue drop ahead of its linear airing.
     infers_catalog_paid = False
 
     _epg_tasks: ClassVar[dict[tuple[str, str, date], asyncio.Task[tuple[_EpgEvent, ...]]]] = {}

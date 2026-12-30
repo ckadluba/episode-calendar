@@ -16,7 +16,7 @@ from episode_calendar.shared.domain import ReleaseType
 from episode_calendar.shared.series_config import (
     configured_platforms,
     displayable_series_by_platform,
-    has_prereleases_by_platform,
+    paid_content_by_platform,
 )
 
 router = APIRouter(prefix="/api/v1")
@@ -58,7 +58,7 @@ def _paid_filter(platforms: frozenset[str] | None):
 
 
 def _select_release(
-    releases: list[EpisodeRelease], *, has_prereleases: bool = True
+    releases: list[EpisodeRelease], *, has_mixed_content: bool = True
 ) -> EpisodeRelease | None:
     """Select the canonical release while keeping paid releases ahead of TV fallbacks.
 
@@ -70,8 +70,9 @@ def _select_release(
     A regular streaming date that falls *after* the linear premiere is a catalog
     artifact (RTL+ catalog times are prereleases that precede their EPG airing)
     and must not displace the actual premiere in the calendar. That inference only
-    holds for platforms that publish prereleases; without prereleases a later
-    catalog date is the premiere and must win over an earlier TV listing.
+    holds for mixed platforms (both paid and free content); on single-model
+    platforms a later catalog date is the premiere and must win over an earlier
+    TV listing.
     """
 
     def newest(items: list[EpisodeRelease]) -> EpisodeRelease | None:
@@ -84,7 +85,7 @@ def _select_release(
     tv = newest(tv_releases)
     regular = newest(regular_catalog_releases)
     if (
-        has_prereleases
+        has_mixed_content
         and tv is not None
         and regular is not None
         and regular.release_at > tv.release_at
@@ -107,7 +108,9 @@ class SeriesResponse(BaseModel):
 class PlatformResponse(BaseModel):
     id: str
     name: str
-    has_prereleases: bool
+    has_paid_content: bool
+    has_free_content: bool
+    paid_filter_label: str | None
 
 
 class EpisodeReleaseResponse(BaseModel):
@@ -165,7 +168,9 @@ async def list_platforms() -> list[PlatformResponse]:
         PlatformResponse(
             id=platform.identifier,
             name=platform.name,
-            has_prereleases=platform.has_prereleases,
+            has_paid_content=platform.has_paid_content,
+            has_free_content=platform.has_free_content,
+            paid_filter_label=platform.paid_filter_label,
         )
         for platform in configured_platforms()
         if platform.display
@@ -262,7 +267,7 @@ async def list_episodes(
         if configured_ids is not None and external_id not in configured_ids:
             continue
         unique_rows.setdefault(episode.id, (episode, series_id, season_number, provider_slug))
-    prerelease_platforms = has_prereleases_by_platform()
+    content_flags = paid_content_by_platform()
     responses = []
     for episode, series_id, season_number, provider_slug in unique_rows.values():
         releases = [
@@ -272,8 +277,9 @@ async def list_episodes(
             and (not item.paid or paid_platforms is None or item.provider.slug in paid_platforms)
         ]
         if not include_release_history and releases:
+            has_paid_content, has_free_content = content_flags.get(provider_slug, (True, True))
             selected_release = _select_release(
-                releases, has_prereleases=prerelease_platforms.get(provider_slug, True)
+                releases, has_mixed_content=has_paid_content and has_free_content
             )
             releases = [selected_release] if selected_release else []
         responses.append(

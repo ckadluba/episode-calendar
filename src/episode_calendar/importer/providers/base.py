@@ -144,9 +144,10 @@ class NormalizedSeries(BaseModel):
 class ProviderAdapter(Protocol):
     """Boundary implemented by each provider-specific API adapter.
 
-    Adapters with exclusively paid/subscription content may set ``paid_only = True`` so
-    the importer keeps their provider-marked ``paid`` flag
-    even when the platform's ``hasPrereleases`` config is false.
+    The platform's ``hasPaidContent`` / ``hasFreeContent`` config flags decide the paid
+    policy centrally in ``importer/service.py``. Adapters on mixed platforms with an
+    authoritative paid marking may set ``infers_catalog_paid = False`` to opt out of
+    lead-based paid inference.
     """
 
     @property

@@ -78,6 +78,9 @@ class STVProvider:
     ``im-a-celebrity-get-me-out-of-here/L2649``.  The first path component is
     the STV Player programme slug; the second component is retained so that
     configured series remain stable across the provider migration.
+
+    Free-only platform (config: hasPaidContent=false, hasFreeContent=true): the importer
+    forces `paid=False` on every release.
     """
 
     def __init__(

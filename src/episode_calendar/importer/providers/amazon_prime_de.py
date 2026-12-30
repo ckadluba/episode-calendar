@@ -75,9 +75,8 @@ class AmazonPrimeProvider:
 
     provider_slug = "amazon_prime_de"
     provider_label = "Amazon Prime DE"
-    # Prime Video is subscription-only: every release is paid (`paid=True`) even
-    # though hasPrereleases stays false.
-    paid_only = True
+    # Prime Video is subscription-only (config: hasPaidContent=true,
+    # hasFreeContent=false): the importer forces `paid=True` on every release.
     base_url_setting = "amazon_prime_de_base_url"
     timeout_setting = "amazon_prime_de_timeout_seconds"
     marketplace = "de"

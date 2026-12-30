@@ -50,7 +50,11 @@ class ARDMediathekMalformedResponseError(ARDMediathekProviderError):
 
 
 class ARDMediathekProvider:
-    """Fetch public ARD Mediathek show metadata by its stable asset ID."""
+    """Fetch public ARD Mediathek show metadata by its stable asset ID.
+
+    Free-only platform (config: hasPaidContent=false, hasFreeContent=true): the importer
+    forces `paid=False` on every release.
+    """
 
     def __init__(
         self,

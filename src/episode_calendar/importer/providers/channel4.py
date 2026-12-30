@@ -107,6 +107,9 @@ class Channel4Provider:
     Channel 4 exposes the same catalogue data used by its programme pages through
     ``?json=true``. First-broadcast dates are imported as streaming releases at midnight
     UK time; planned C4 transmissions are merged from the TV guide with their exact times.
+
+    Free-only platform (config: hasPaidContent=false, hasFreeContent=true): the importer
+    forces `paid=False` on every release.
     """
 
     def __init__(

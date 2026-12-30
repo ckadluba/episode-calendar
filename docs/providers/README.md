@@ -30,15 +30,16 @@ its specialties and deviations from it.
   catalogue cadence. Once the catalogue lists that season (it caught up after the earlier forecast),
   the airings continue it in airing order after its dated episodes instead of duplicating it.
 - **Cross-cutting policy (owned by the importer, not the adapters).** `importer/service.py` and
-  `providers/epg.py` implement rerun detection, paid-marking inference for a catalogue drop that
-  precedes the episode's own broadcast (`detect_paid`: one day to two weeks of lead, only on
-  platforms whose `hasPrereleases` is `true`; adapters whose provider marks paid releases
-  authoritatively opt out of this inference with `infers_catalog_paid = False`), first-seen
+  `providers/epg.py` implement rerun detection, the central paid policy (`apply_paid_policy`)
+  driven by the platform's `hasPaidContent`/`hasFreeContent` config flags: free-only platforms
+  (`hasPaidContent=false`) force `paid=False` on every release, paid-only platforms
+  (`hasFreeContent=false`) force `paid=True`, and mixed platforms keep their provider-marked
+  `paid` (e.g. Joyn `PLUS`/`PREMIUM`, RTL+ `requireSubscription`) plus `detect_paid` for a
+  catalogue drop that precedes the episode's own broadcast (one day to two weeks of lead, plus
+  premiere/rerun correction); adapters whose provider marks paid releases authoritatively opt
+  out of the lead-based inference with `infers_catalog_paid = False`, first-seen
   placeholder handling (an in-memory marker for a catalogue episode without a provider date), the
   rule that a derived date never re-dates a release whose date is already stored,
-  `paid` gating via the platform `hasPrereleases` flag (`paid` marks paid/subscription
-  releases for providers that can detect them, e.g. Joyn `PLUS`/`PREMIUM`, RTL+
-  `requireSubscription`, and Amazon Prime where every release is paid),
   obsolete-season cleanup, cleanup of an
   EPG-inferred season that disappears from the guide again (a season the EPG announced before the
   catalogue listed it lives under the synthetic `epg:season:` identifier and loses its releases
@@ -71,14 +72,16 @@ its specialties and deviations from it.
 ## Configuration
 
 Configured series live in `config/series.json` (override with `SERIES_CONFIG_PATH`). The
-platform-level `hasPrereleases` flag (default `true`) declares whether the platform publishes early
-streaming prereleases; on providers whose platform sets it to `false`, imported releases are never
-marked as paid. On platforms that do publish them, an on-demand release that precedes the
-episode's own linear broadcast by one day to two weeks is marked as paid by the importer even
-when the provider's catalogue carries no paid marking, unless the adapter sets
-`infers_catalog_paid = False` because its own marking is authoritative or the provider exposes
-an explicit paid/subscription signal. The stored `paid` flag drives the UI/API paid filter
-("Nur mit Abo").
+platform-level `hasPaidContent` and `hasFreeContent` flags (both default `true`, never both
+`false`) declare the platform's paid model: `hasPaidContent: false` forces every imported
+release to `paid=false` (free-only), `hasFreeContent: false` forces `paid=true` (paid-only),
+and both `true` keeps the provider's paid marking and runs the importer's central paid
+detection for an on-demand release that precedes the episode's own linear broadcast by one
+day to two weeks, unless the adapter sets `infers_catalog_paid = False` because its own
+marking is authoritative. The two flags are also exposed by the API and drive the UI/API paid
+filter ("Nur mit Abo") and calendar release selection. Mixed platforms can optionally provide
+`paidFilterLabel` to customize the frontend's paid filter checkbox label instead of hardcoding
+it in `App.tsx`.
 
 ## Providers
 

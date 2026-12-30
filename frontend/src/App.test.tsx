@@ -8,8 +8,10 @@ const series = [
 ];
 
 const platforms = [
-  { id: "rtlplus", name: "RTL+", has_prereleases: true },
-  { id: "joyn", name: "Joyn.at", has_prereleases: true },
+  { id: "rtlplus", name: "RTL+", has_paid_content: true, has_free_content: true, paid_filter_label: "Kostenpflichtige Abo Releases anzeigen (RTL+ Basic/Premium)" },
+  { id: "joyn", name: "Joyn.at", has_paid_content: true, has_free_content: true, paid_filter_label: "Joyn+ Releases anzeigen" },
+  { id: "amazon_prime_de", name: "Amazon Prime DE", has_paid_content: true, has_free_content: false },
+  { id: "amazon_prime_uk", name: "Amazon Prime UK", has_paid_content: true, has_free_content: false },
 ];
 
 const dayLabel = new Intl.DateTimeFormat("de-AT", { weekday: "short", day: "numeric", month: "short" });
@@ -220,7 +222,7 @@ describe("App preferences", () => {
       "fetch",
       vi.fn((url: string) => {
         const data = url.endsWith("/platforms")
-          ? [...platforms, { id: "amazon_prime_de", name: "Amazon Prime Video", has_prereleases: false }]
+          ? [...platforms, { id: "amazon_prime_de", name: "Amazon Prime Video", has_paid_content: true, has_free_content: false }]
           : url.endsWith("/series")
           ? [...series, { id: "series-3", title: "Ohne Abo-Releases", platform: "Amazon Prime Video", platform_id: "amazon_prime_de", description: null }]
           : [];
@@ -242,7 +244,7 @@ describe("App preferences", () => {
       "fetch",
       vi.fn((url: string) => {
         const data = url.endsWith("/platforms")
-          ? [...platforms, { id: "amazon_prime_de", name: "Amazon Prime Video", has_prereleases: true }, { id: "amazon_prime_uk", name: "Amazon Prime UK", has_prereleases: true }]
+          ? [...platforms, { id: "amazon_prime_de", name: "Amazon Prime Video", has_paid_content: true, has_free_content: false }, { id: "amazon_prime_uk", name: "Amazon Prime UK", has_paid_content: true, has_free_content: false }]
           : url.endsWith("/series")
           ? [...series, { id: "series-3", title: "Prime-Serie", platform: "Amazon Prime Video", platform_id: "amazon_prime_de", description: null }]
           : [];

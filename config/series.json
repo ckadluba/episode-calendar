@@ -3,7 +3,9 @@
     {
       "id": "joyn",
       "name": "Joyn.at",
-      "hasPrereleases": true,
+      "hasPaidContent": true,
+      "hasFreeContent": true,
+      "paidFilterLabel": "Joyn+ Releases anzeigen",
       "series": [
         {"id": "4-elements-allein-gegen-die-natur"},
         {"id": "beauty-und-the-nerd"},
@@ -37,7 +39,9 @@
     {
       "id": "rtlplus",
       "name": "RTL+",
-      "hasPrereleases": true,
+      "hasPaidContent": true,
+      "hasFreeContent": true,
+      "paidFilterLabel": "Kostenpflichtige Abo Releases anzeigen (RTL+ Basic/Premium)",
       "series": [
         {"id": "adam-sucht-eva-p_7233"},
         {"id": "are-you-the-one-p_8723"},
@@ -67,7 +71,8 @@
     {
       "id": "bbc_iplayer",
       "name": "BBC iPlayer",
-      "hasPrereleases": false,
+      "hasPaidContent": false,
+      "hasFreeContent": true,
       "series": [
         {"id": "b01mnrhk", "comment": "Celebrity Antiques Road Trip"},
         {"id": "p03bv3t8", "comment": "Celebrity Black Ball Final with Steve Davis"},
@@ -87,7 +92,8 @@
     {
       "id": "channel4",
       "name": "Channel 4",
-      "hasPrereleases": false,
+      "hasPaidContent": false,
+      "hasFreeContent": true,
       "series": [
         {"id": "apocalypse"},
         {"id": "8-out-of-10-cats-does-countdown"},
@@ -101,7 +107,8 @@
     {
       "id": "ardmediathek",
       "name": "ARD Mediathek",
-      "hasPrereleases": false,
+      "hasPaidContent": false,
+      "hasFreeContent": true,
       "series": [
         {
           "id": "Y3JpZDovL2JyLmRlL2Jyb2FkY2FzdFNlcmllcy9GMjAyNVdPMDA4MjY1QTA",
@@ -116,7 +123,8 @@
     {
       "id": "stv",
       "name": "STV Player",
-      "hasPrereleases": false,
+      "hasPaidContent": false,
+      "hasFreeContent": true,
       "series": [
         {"id": "im-a-celebrity-get-me-out-of-here/L2649"},
         {"id": "big-brother/10a4928"}
@@ -125,7 +133,8 @@
     {
       "id": "amazon_prime_de",
       "name": "Amazon Prime DE",
-      "hasPrereleases": false,
+      "hasPaidContent": true,
+      "hasFreeContent": false,
       "series": [
         {
           "id": "0T95E4JDS01YBSJEKTAH97YIZK",
@@ -156,7 +165,8 @@
     {
       "id": "amazon_prime_uk",
       "name": "Amazon Prime UK",
-      "hasPrereleases": false,
+      "hasPaidContent": true,
+      "hasFreeContent": false,
       "series": [
         {
           "id": "0JAJ59KRPSJY5QIDTK0WTBWMR6",

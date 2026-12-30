@@ -36,5 +36,7 @@ configured `id` is the brand web-safe slug (e.g. `taskmaster`). See the
   `https://www.channel4.com`) (`channel4.py:178`, `channel4.py:276`, `channel4.py:296`). Broadcast
   releases are keyed by `external_id` with `None` for broadcasts, so only the last scheduled airing
   per episode is kept (`channel4.py:175`).
-- Only calls the shared `filter_obsolete_seasons()`; it does not use `merge_epg()` and never sets
-  `paid`, `rerun`, or `available_until` (`channel4.py:139`).
+- **Free-only (`paid=false`).** Configured with `hasPaidContent=false, hasFreeContent=true`:
+  the importer's central paid policy forces `paid=false` on every release, so the adapter never
+  sets `paid`. It only calls the shared `filter_obsolete_seasons()`; it does not use `merge_epg()`
+  and never sets `rerun` or `available_until` (`channel4.py:139`).
