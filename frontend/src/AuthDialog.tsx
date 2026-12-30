@@ -6,12 +6,14 @@ import {
   authenticationOptions,
   clearSession,
   completeAuthentication,
+  completeReauthentication,
   completeRegistration,
   deleteAccount,
   deletePasskey,
   listPasskeys,
   logout,
   passkeyAdditionOptions,
+  reauthenticationOptions,
   recoverAccount,
   registrationOptions,
   rotateRecoveryCode,
@@ -163,16 +165,35 @@ export function AuthDialog({
     }
   };
 
+  const withRecentPasskey = async <T,>(action: () => Promise<T>): Promise<T> => {
+    if (!session || !webauthnSupported()) throw new Error("Passkeys are not supported");
+    const options = await reauthenticationOptions(session);
+    const credential = await navigator.credentials.get({ publicKey: requestOptions(options) });
+    if (!credential) throw new Error("cancelled");
+    await completeReauthentication(
+      session,
+      options.challenge,
+      serializeCredential(credential as PublicKeyCredential),
+    );
+    return action();
+  };
+
   const addAnotherPasskey = async () => {
     if (!session || !webauthnSupported()) return;
     setBusy(true);
     setError(null);
     setInfo(null);
     try {
-      const options = await passkeyAdditionOptions(session);
-      const credential = await navigator.credentials.create({ publicKey: creationOptions(options) });
-      if (!credential) throw new Error("cancelled");
-      await addPasskey(session, options.challenge, serializeCredential(credential as PublicKeyCredential));
+      await withRecentPasskey(async () => {
+        const options = await passkeyAdditionOptions(session);
+        const credential = await navigator.credentials.create({ publicKey: creationOptions(options) });
+        if (!credential) throw new Error("cancelled");
+        await addPasskey(
+          session,
+          options.challenge,
+          serializeCredential(credential as PublicKeyCredential),
+        );
+      });
       await loadPasskeys(session);
       setInfo("Der neue Passkey ist gespeichert.");
     } catch (cause) {
@@ -187,7 +208,7 @@ export function AuthDialog({
     setBusy(true);
     setError(null);
     try {
-      await deletePasskey(session, passkey.credential_id);
+      await withRecentPasskey(() => deletePasskey(session, passkey.credential_id));
       await loadPasskeys(session);
       setConfirmingPasskeyId(null);
     } catch (cause) {
@@ -202,7 +223,7 @@ export function AuthDialog({
     setBusy(true);
     setError(null);
     try {
-      const result = await rotateRecoveryCode(session);
+      const result = await withRecentPasskey(() => rotateRecoveryCode(session));
       setOneTimeCode(result.recovery_code);
     } catch (cause) {
       setError(errorMessage(cause, "Der Recovery-Code konnte nicht erneuert werden."));
@@ -230,7 +251,7 @@ export function AuthDialog({
     setBusy(true);
     setError(null);
     try {
-      await deleteAccount(session);
+      await withRecentPasskey(() => deleteAccount(session));
       clearSession();
       onSignedOut();
     } catch (cause) {

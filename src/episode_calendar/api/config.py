@@ -18,6 +18,7 @@ class ApiSettings(Settings):
     )
     auth_challenge_ttl_seconds: int = 300
     auth_session_ttl_days: int = 30
+    auth_reauthentication_window_minutes: int = 10
 
 
 @lru_cache

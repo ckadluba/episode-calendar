@@ -1,8 +1,11 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from slowapi import _rate_limit_exceeded_handler
+from slowapi.errors import RateLimitExceeded
 
 from episode_calendar.api.auth import router as auth_router
 from episode_calendar.api.config import get_api_settings
+from episode_calendar.api.rate_limit import auth_rate_limiter
 from episode_calendar.api.routes import router as api_router
 from episode_calendar.api.user_routes import router as user_router
 
@@ -16,6 +19,8 @@ def create_app() -> FastAPI:
         redoc_url="/redoc" if settings.debug else None,
         openapi_url="/openapi.json" if settings.debug else None,
     )
+    app.state.limiter = auth_rate_limiter
+    app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
     origins = [
         origin.strip() for origin in get_api_settings().cors_origins.split(",") if origin.strip()
     ]

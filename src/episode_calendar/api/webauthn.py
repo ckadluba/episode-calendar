@@ -83,10 +83,20 @@ def registration_options(
     return options_to_json_dict(options)
 
 
-def authentication_options(settings: ApiSettings, *, challenge: bytes) -> dict[str, Any]:
+def authentication_options(
+    settings: ApiSettings,
+    *,
+    challenge: bytes,
+    allow_credentials: list[bytes] | None = None,
+) -> dict[str, Any]:
     options = generate_authentication_options(
         rp_id=settings.auth_rp_id,
         challenge=challenge,
+        allow_credentials=(
+            [PublicKeyCredentialDescriptor(id=value) for value in allow_credentials]
+            if allow_credentials is not None
+            else None
+        ),
         user_verification=UserVerificationRequirement.REQUIRED,
     )
     return options_to_json_dict(options)

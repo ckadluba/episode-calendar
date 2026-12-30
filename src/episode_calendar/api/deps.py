@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from episode_calendar.api.config import get_api_settings
 from episode_calendar.api.security import MAX_TOKEN_LENGTH, hash_token
 from episode_calendar.shared.db.models import User, UserSession
 from episode_calendar.shared.db.session import get_session
@@ -64,3 +65,17 @@ async def get_current_user(
     login_session: UserSession = Depends(get_current_session),  # noqa: B008
 ) -> User:
     return login_session.user
+
+
+async def require_recent_reauthentication(
+    login_session: UserSession = Depends(get_current_session),  # noqa: B008
+) -> UserSession:
+    settings = get_api_settings()
+    now = datetime.now(UTC)
+    window = timedelta(minutes=settings.auth_reauthentication_window_minutes)
+    if login_session.reauthenticated_at is None or now - login_session.reauthenticated_at > window:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Recent passkey verification required",
+        )
+    return login_session

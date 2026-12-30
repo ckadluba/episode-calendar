@@ -20,7 +20,8 @@ dump cannot be used to sign in.
 4. If all devices are lost, **Recovery-Code eingeben** signs in and immediately issues a new code;
    the old one stops working. The old code is only shown until the dialog is closed.
 5. While signed in, the account dialog lists all passkeys, allows adding and removing credentials,
-   rotating the recovery code, signing out, and deleting the account.
+   rotating the recovery code, signing out, and deleting the account. Adding or removing passkeys,
+   rotating the recovery code, and deleting the account require a fresh passkey verification.
 
 Signing out clears the local session but keeps the browser's local preferences. Deleting the account
 removes the server-side account, passkeys, recovery code, sessions, and stored settings; the local
@@ -74,6 +75,8 @@ All endpoints are JSON and live under `/api/v1`. Authenticated requests use
 | `POST` | `/auth/registration/verify` | – | Verify the attestation; returns session + recovery code |
 | `POST` | `/auth/authentication/options` | – | Start a discoverable-credential assertion |
 | `POST` | `/auth/authentication/verify` | – | Verify the signature; returns a session |
+| `POST` | `/auth/reauthentication/options` | bearer | Start a recent passkey verification |
+| `POST` | `/auth/reauthentication/verify` | bearer | Verify the passkey for critical actions |
 | `POST` | `/auth/passkeys/options` | bearer | Creation options for another passkey |
 | `POST` | `/auth/passkeys` | bearer | Add a passkey; returns its metadata |
 | `GET` | `/auth/passkeys` | bearer | List passkey metadata |
@@ -89,6 +92,22 @@ All endpoints are JSON and live under `/api/v1`. Authenticated requests use
 Invalid challenges, credentials, signatures, and recovery codes all return a generic `400` message.
 The API never reveals whether an account or credential exists. Options and recovery codes expire or
 become unusable after one attempt.
+
+### Rate limiting
+
+The unauthenticated registration, passkey authentication, and recovery verification endpoints are
+rate-limited per client IP:
+
+| Endpoint | Limit |
+| --- | ---: |
+| `/auth/registration/options` | 10 requests/minute |
+| `/auth/authentication/options` | 10 requests/minute |
+| `/auth/registration/verify` | 5 requests/minute |
+| `/auth/authentication/verify` | 5 requests/minute |
+| `/auth/recovery/verify` | 5 requests/15 minutes |
+
+Exceeding a limit returns `429 Too Many Requests`. Clients should honor the `Retry-After` and
+`X-RateLimit-*` response headers before retrying.
 
 Settings are validated and bounded: at most 5,000 IDs per series list (`selected` and `known` are
 limited separately), 20,000 seen-episode IDs, and 100 platform preferences, each ID between 1 and
@@ -136,6 +155,8 @@ fresh registration (or the email-era session while it is still valid).
 - **Recovery codes** are 32 random URL-safe characters, stored as a salted scrypt digest
   (`n=2^14`, `r=8`, `p=1`) with a short lookup prefix. They are single-use and rotated on every use.
 - **Session tokens** are 32 random bytes; only their SHA-256 digest is stored. Sessions last 30 days.
+  Critical account actions require a passkey verification from the last 10 minutes. Sessions created
+  with a recovery code must complete this step-up verification first.
   `last_seen_at` is refreshed at most once per hour to avoid a write on every request.
 - **Account deletion** removes credentials, recovery codes, challenges, sessions, and settings.
 

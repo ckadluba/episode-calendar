@@ -18,6 +18,7 @@ from webauthn.helpers import bytes_to_base64url
 
 from episode_calendar.api.config import get_api_settings
 from episode_calendar.api.main import create_app
+from episode_calendar.api.rate_limit import auth_rate_limiter
 from episode_calendar.shared.db.models import (
     AuthChallenge,
     PasskeyCredential,
@@ -120,6 +121,13 @@ def auth_settings(monkeypatch):
     return settings
 
 
+@pytest.fixture(autouse=True)
+def reset_auth_rate_limiter():
+    auth_rate_limiter.reset()
+    yield
+    auth_rate_limiter.reset()
+
+
 def _client(db_session: AsyncSession) -> httpx.AsyncClient:
     app = create_app()
 
@@ -128,6 +136,17 @@ def _client(db_session: AsyncSession) -> httpx.AsyncClient:
 
     app.dependency_overrides[get_session] = override_session
     return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=ORIGIN)
+
+
+async def test_authentication_options_are_rate_limited(db_session: AsyncSession) -> None:
+    client = _client(db_session)
+
+    responses = [await client.post("/api/v1/auth/authentication/options") for _ in range(11)]
+
+    assert [response.status_code for response in responses[:10]] == [200] * 10
+    limited = responses[-1]
+    assert limited.status_code == 429
+    assert limited.headers["retry-after"]
 
 
 async def _register(client: httpx.AsyncClient) -> tuple[httpx.Response, VirtualPasskey]:
@@ -369,6 +388,34 @@ async def test_recovery_code_can_be_rotated_while_signed_in(db_session: AsyncSes
             await client.post("/api/v1/auth/recovery/verify", json={"code": new_code})
         ).status_code == 200
         assert (await client.post("/api/v1/auth/recovery/rotate")).status_code == 401
+
+
+async def test_recovery_session_requires_passkey_reauthentication_for_critical_actions(
+    db_session: AsyncSession,
+) -> None:
+    client = _client(db_session)
+    async with client:
+        registered, passkey = await _register(client)
+        recovered = await client.post(
+            "/api/v1/auth/recovery/verify", json={"code": registered.json()["recovery_code"]}
+        )
+        assert recovered.status_code == 200
+        auth = _auth(recovered.json()["token"])
+
+        assert (await client.post("/api/v1/auth/recovery/rotate", headers=auth)).status_code == 403
+
+        options = await client.post("/api/v1/auth/reauthentication/options", headers=auth)
+        assert options.status_code == 200
+        verify = await client.post(
+            "/api/v1/auth/reauthentication/verify",
+            headers=auth,
+            json={
+                "challenge": options.json()["challenge"],
+                "credential": passkey.assertion(options.json()["challenge"]),
+            },
+        )
+        assert verify.status_code == 204
+        assert (await client.post("/api/v1/auth/recovery/rotate", headers=auth)).status_code == 200
 
 
 async def test_settings_are_stored_per_account_and_guarded_by_version(

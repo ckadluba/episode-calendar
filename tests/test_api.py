@@ -159,6 +159,51 @@ async def test_episodes_do_not_leak_into_adjacent_weeks(
 
 
 @pytest.mark.asyncio
+async def test_episodes_endpoint_applies_limit_and_offset(
+    db_session: AsyncSession, monkeypatch
+) -> None:
+    monkeypatch.setattr(
+        "episode_calendar.api.routes.displayable_series_by_platform", lambda: {"joyn": None}
+    )
+    provider = Provider(slug="joyn", name="Joyn.at")
+    series = Series(provider=provider, external_id="paged-series", title="Paged")
+    season = Season(series=series, external_id="paged-season", number=1)
+    for number in range(1, 4):
+        episode = Episode(
+            season=season, external_id=f"paged-{number}", number=number, title="Episode"
+        )
+        episode.releases.append(
+            EpisodeRelease(
+                provider=provider,
+                release_type=ReleaseType.STREAMING,
+                release_at=datetime(2026, 9, number, 12, tzinfo=UTC),
+            )
+        )
+        db_session.add(episode)
+    await db_session.commit()
+
+    app = create_app()
+
+    async def override_session():
+        yield db_session
+
+    from episode_calendar.shared.db.session import get_session
+
+    app.dependency_overrides[get_session] = override_session
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        response = await client.get(
+            "/api/v1/episodes",
+            params={"series": str(series.id), "limit": 1, "offset": 1},
+        )
+
+    assert response.status_code == 200
+    assert [item["external_id"] for item in response.json()] == ["paged-2"]
+    app.dependency_overrides.clear()
+
+
+@pytest.mark.asyncio
 async def test_series_and_episode_endpoints(db_session: AsyncSession, monkeypatch) -> None:
     monkeypatch.setattr(
         "episode_calendar.api.routes.displayable_series_by_platform", lambda: {"joyn": None}
