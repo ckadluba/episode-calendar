@@ -195,6 +195,10 @@ GET http://localhost:8000/api/v1/episodes/after-next-week?platform=rtlplus
 ```
 
 Episode results are ordered by release time. `from`, `to`, `series`, `platform`, `timezone`,
+`limit` and `offset` are optional pagination parameters for the general `/episodes` endpoint.
+The default page has 200 episodes; `limit` is capped at 500 and `offset` at 10,000. Results are
+ordered by release time and episode ID. The response is still a plain array and does not include a
+total count. The week endpoints always use the default first page.
 `includeReruns`, `includePaid`, and `includeReleaseHistory` are optional filters. Reruns are
 excluded by default; `includePaid=all` includes paid releases for every platform. A comma-separated
 platform list such as `includePaid=joyn,rtlplus` includes paid releases only for those platforms;
