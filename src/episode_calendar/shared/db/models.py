@@ -181,6 +181,7 @@ class UserSession(Base):
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=_utcnow)
     last_seen_at: Mapped[datetime] = mapped_column(UTCDateTime, default=_utcnow)
     expires_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    reauthenticated_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
 
     user: Mapped[User] = relationship(back_populates="sessions")
 

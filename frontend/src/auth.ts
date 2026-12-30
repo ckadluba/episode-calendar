@@ -110,6 +110,26 @@ export function authenticationOptions(): Promise<RequestOptionsJSON> {
   return request<RequestOptionsJSON>("/api/v1/auth/authentication/options", { method: "POST" });
 }
 
+export function reauthenticationOptions(session: AuthSession): Promise<RequestOptionsJSON> {
+  return request<RequestOptionsJSON>(
+    "/api/v1/auth/reauthentication/options",
+    { method: "POST" },
+    session.token,
+  );
+}
+
+export function completeReauthentication(
+  session: AuthSession,
+  challenge: string,
+  credential: WebAuthnCredentialJSON,
+): Promise<void> {
+  return request<void>(
+    "/api/v1/auth/reauthentication/verify",
+    { method: "POST", body: JSON.stringify({ challenge, credential }) },
+    session.token,
+  );
+}
+
 export function completeAuthentication(
   challenge: string,
   credential: WebAuthnCredentialJSON,

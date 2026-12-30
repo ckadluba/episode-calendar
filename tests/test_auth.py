@@ -390,6 +390,34 @@ async def test_recovery_code_can_be_rotated_while_signed_in(db_session: AsyncSes
         assert (await client.post("/api/v1/auth/recovery/rotate")).status_code == 401
 
 
+async def test_recovery_session_requires_passkey_reauthentication_for_critical_actions(
+    db_session: AsyncSession,
+) -> None:
+    client = _client(db_session)
+    async with client:
+        registered, passkey = await _register(client)
+        recovered = await client.post(
+            "/api/v1/auth/recovery/verify", json={"code": registered.json()["recovery_code"]}
+        )
+        assert recovered.status_code == 200
+        auth = _auth(recovered.json()["token"])
+
+        assert (await client.post("/api/v1/auth/recovery/rotate", headers=auth)).status_code == 403
+
+        options = await client.post("/api/v1/auth/reauthentication/options", headers=auth)
+        assert options.status_code == 200
+        verify = await client.post(
+            "/api/v1/auth/reauthentication/verify",
+            headers=auth,
+            json={
+                "challenge": options.json()["challenge"],
+                "credential": passkey.assertion(options.json()["challenge"]),
+            },
+        )
+        assert verify.status_code == 204
+        assert (await client.post("/api/v1/auth/recovery/rotate", headers=auth)).status_code == 200
+
+
 async def test_settings_are_stored_per_account_and_guarded_by_version(
     db_session: AsyncSession,
 ) -> None:

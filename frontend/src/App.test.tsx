@@ -810,6 +810,10 @@ describe("Passkey login", () => {
         if (url.endsWith("/api/v1/auth/registration/verify")) return jsonResponse(session);
         if (url.endsWith("/api/v1/auth/authentication/options")) return jsonResponse(requestOptions);
         if (url.endsWith("/api/v1/auth/authentication/verify")) return jsonResponse(session);
+        if (url.endsWith("/api/v1/auth/reauthentication/options")) return jsonResponse(requestOptions);
+        if (url.endsWith("/api/v1/auth/reauthentication/verify")) {
+          return Promise.resolve(new Response(null, { status: 204 }));
+        }
         if (url.endsWith("/api/v1/auth/recovery/verify")) return jsonResponse(session);
         if (url.endsWith("/api/v1/auth/passkeys/options")) return jsonResponse(creationOptions);
         if (url.endsWith("/api/v1/auth/passkeys") && method === "GET") {

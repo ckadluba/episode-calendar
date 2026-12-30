@@ -15,7 +15,12 @@ from webauthn.helpers import base64url_to_bytes, bytes_to_base64url
 
 from episode_calendar.api import webauthn
 from episode_calendar.api.config import get_api_settings
-from episode_calendar.api.deps import bearer_token, get_current_user
+from episode_calendar.api.deps import (
+    bearer_token,
+    get_current_session,
+    get_current_user,
+    require_recent_reauthentication,
+)
 from episode_calendar.api.rate_limit import auth_rate_limiter
 from episode_calendar.api.security import (
     generate_recovery_code,
@@ -156,7 +161,9 @@ def _challenge_bytes(challenge: AuthChallenge) -> bytes:
         raise _bad_challenge() from None
 
 
-async def _create_user_session(session: AsyncSession, *, user: User) -> AuthSession:
+async def _create_user_session(
+    session: AsyncSession, *, user: User, reauthenticated: bool = True
+) -> AuthSession:
     settings = get_api_settings()
     now = datetime.now(UTC)
     raw_token = generate_token()
@@ -168,6 +175,7 @@ async def _create_user_session(session: AsyncSession, *, user: User) -> AuthSess
             created_at=now,
             last_seen_at=now,
             expires_at=expires_at,
+            reauthenticated_at=now if reauthenticated else None,
         )
     )
     await session.commit()
@@ -280,6 +288,24 @@ async def start_authentication(
     return webauthn.authentication_options(get_api_settings(), challenge=raw)
 
 
+@router.post("/reauthentication/options")
+async def start_reauthentication(
+    login_session: UserSession = Depends(get_current_session),  # noqa: B008
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> dict[str, Any]:
+    """Issue a passkey challenge bound to the current account and session."""
+
+    _, raw = await _store_challenge(session, kind="reauth", user_id=login_session.user_id)
+    credentials = await session.scalars(
+        select(PasskeyCredential.credential_id).where(
+            PasskeyCredential.user_id == login_session.user_id
+        )
+    )
+    return webauthn.authentication_options(
+        get_api_settings(), challenge=raw, allow_credentials=list(credentials)
+    )
+
+
 @router.post("/authentication/verify", response_model=AuthSession)
 @auth_rate_limiter.limit("5/minute")
 async def finish_authentication(
@@ -330,9 +356,60 @@ async def finish_authentication(
     return await _create_user_session(session, user=user)
 
 
+@router.post("/reauthentication/verify", status_code=status.HTTP_204_NO_CONTENT)
+async def finish_reauthentication(
+    payload: WebAuthnVerification,
+    request: Request,
+    login_session: UserSession = Depends(get_current_session),  # noqa: B008
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> Response:
+    credential = _credential_dict(payload)
+    challenge = await _take_challenge(session, value=payload.challenge, kind="reauth")
+    if challenge is None or challenge.user_id != login_session.user_id:
+        raise _bad_challenge()
+
+    try:
+        credential_id = base64url_to_bytes(str(credential["id"]))
+    except Exception:
+        raise _bad_credential() from None
+
+    passkey = await session.scalar(
+        select(PasskeyCredential).where(
+            PasskeyCredential.credential_id == credential_id,
+            PasskeyCredential.user_id == login_session.user_id,
+        )
+    )
+    if passkey is None:
+        raise _bad_credential()
+
+    settings = get_api_settings()
+    try:
+        new_count = await asyncio.to_thread(
+            webauthn.verify_authentication,
+            settings,
+            origins=webauthn.expected_origins(settings, _client_origin(request)),
+            credential=credential,
+            challenge=_challenge_bytes(challenge),
+            public_key=passkey.public_key,
+            sign_count=passkey.sign_count,
+        )
+    except HTTPException:
+        raise
+    except Exception:
+        raise _bad_credential() from None
+
+    now = datetime.now(UTC)
+    passkey.sign_count = max(passkey.sign_count, new_count)
+    passkey.last_used_at = now
+    login_session.reauthenticated_at = now
+    await session.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 @router.post("/passkeys/options")
 async def start_passkey_addition(
     user: User = Depends(get_current_user),  # noqa: B008
+    _: UserSession = Depends(require_recent_reauthentication),  # noqa: B008
     session: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> dict[str, Any]:
     """Issue registration options that exclude the user's existing passkeys."""
@@ -351,6 +428,7 @@ async def finish_passkey_addition(
     payload: WebAuthnVerification,
     request: Request,
     user: User = Depends(get_current_user),  # noqa: B008
+    _: UserSession = Depends(require_recent_reauthentication),  # noqa: B008
     session: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> PasskeyMetadata:
     credential = _credential_dict(payload)
@@ -407,6 +485,7 @@ async def list_passkeys(
 async def delete_passkey(
     credential_id: str,
     user: User = Depends(get_current_user),  # noqa: B008
+    _: UserSession = Depends(require_recent_reauthentication),  # noqa: B008
     session: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> Response:
     try:
@@ -451,13 +530,14 @@ async def recover_account(
     await session.delete(row)
     await session.commit()
     new_code = await _issue_recovery_code(session, user)
-    auth = await _create_user_session(session, user=user)
+    auth = await _create_user_session(session, user=user, reauthenticated=False)
     return AuthSessionWithRecovery(**auth.model_dump(), recovery_code=new_code)
 
 
 @router.post("/recovery/rotate", response_model=RecoveryResult)
 async def rotate_recovery_code(
     user: User = Depends(get_current_user),  # noqa: B008
+    _: UserSession = Depends(require_recent_reauthentication),  # noqa: B008
     session: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> RecoveryResult:
     return RecoveryResult(recovery_code=await _issue_recovery_code(session, user))
