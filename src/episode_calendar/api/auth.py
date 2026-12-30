@@ -21,6 +21,7 @@ from episode_calendar.api.deps import (
     get_current_user,
     require_recent_reauthentication,
 )
+from episode_calendar.api.rate_limit import auth_rate_limiter
 from episode_calendar.api.security import (
     generate_recovery_code,
     generate_salt,
@@ -204,7 +205,10 @@ def _passkey_metadata(credential: PasskeyCredential) -> PasskeyMetadata:
 
 
 @router.post("/registration/options")
+@auth_rate_limiter.limit("10/minute")
 async def start_registration(
+    request: Request,
+    response: Response,
     session: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> dict[str, Any]:
     """Create a pending user id and options for a discoverable passkey."""
@@ -217,9 +221,11 @@ async def start_registration(
 
 
 @router.post("/registration/verify", response_model=AuthSessionWithRecovery)
+@auth_rate_limiter.limit("5/minute")
 async def finish_registration(
     payload: WebAuthnVerification,
     request: Request,
+    response: Response,
     session: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> AuthSessionWithRecovery:
     credential = _credential_dict(payload)
@@ -270,7 +276,10 @@ async def finish_registration(
 
 
 @router.post("/authentication/options")
+@auth_rate_limiter.limit("10/minute")
 async def start_authentication(
+    request: Request,
+    response: Response,
     session: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> dict[str, Any]:
     """Issue a challenge for a discoverable credential, without an account name."""
@@ -298,9 +307,11 @@ async def start_reauthentication(
 
 
 @router.post("/authentication/verify", response_model=AuthSession)
+@auth_rate_limiter.limit("5/minute")
 async def finish_authentication(
     payload: WebAuthnVerification,
     request: Request,
+    response: Response,
     session: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> AuthSession:
     credential = _credential_dict(payload)
@@ -495,8 +506,11 @@ async def delete_passkey(
 
 
 @router.post("/recovery/verify", response_model=AuthSessionWithRecovery)
+@auth_rate_limiter.limit("5/15minutes")
 async def recover_account(
     payload: RecoveryVerification,
+    request: Request,
+    response: Response,
     session: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> AuthSessionWithRecovery:
     code = payload.code.strip()

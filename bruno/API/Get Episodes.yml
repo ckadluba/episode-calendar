@@ -18,6 +18,16 @@ http:
     - name: platform
       value: stv
       type: query
+    - name: limit
+      value: "200"
+      type: query
+      description: "Episodes per page (default: 200, maximum: 500)"
+      disabled: true
+    - name: offset
+      value: "0"
+      type: query
+      description: "Number of episodes to skip (default: 0, maximum: 10000)"
+      disabled: true
     - name: includeReleaseHistory
       value: "true"
       type: query
