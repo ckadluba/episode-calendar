@@ -60,7 +60,7 @@ def test_select_release_keeps_catalog_release_before_tv_premiere() -> None:
     assert _select_release([streaming, tv]) is streaming
 
 
-def test_select_release_ignores_ordering_artifact_without_prereleases() -> None:
+def test_select_release_ignores_ordering_artifact_on_single_model_platform() -> None:
     provider = Provider(slug="ardmediathek", name="ARD Mediathek")
     streaming = EpisodeRelease(
         provider=provider,
@@ -73,12 +73,12 @@ def test_select_release_ignores_ordering_artifact_without_prereleases() -> None:
         release_at=datetime(2026, 9, 24, 16, 50, tzinfo=UTC),
     )
 
-    assert _select_release([streaming, tv], has_prereleases=False) is streaming
-    assert _select_release([streaming, tv], has_prereleases=True) is tv
+    assert _select_release([streaming, tv], has_mixed_content=False) is streaming
+    assert _select_release([streaming, tv], has_mixed_content=True) is tv
 
 
 @pytest.mark.asyncio
-async def test_platforms_endpoint_exposes_prerelease_flags() -> None:
+async def test_platforms_endpoint_exposes_paid_content_flags() -> None:
     app = create_app()
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://test"
@@ -87,8 +87,18 @@ async def test_platforms_endpoint_exposes_prerelease_flags() -> None:
 
     assert response.status_code == 200
     platforms = {platform["id"]: platform for platform in response.json()}
-    assert platforms["joyn"]["has_prereleases"] is True
-    assert platforms["ardmediathek"]["has_prereleases"] is False
+    assert platforms["joyn"]["has_paid_content"] is True
+    assert platforms["joyn"]["has_free_content"] is True
+    assert platforms["joyn"]["paid_filter_label"] == "Joyn+ Releases anzeigen"
+    assert platforms["rtlplus"]["paid_filter_label"] == (
+        "Kostenpflichtige Abo Releases anzeigen (RTL+ Basic/Premium)"
+    )
+    assert platforms["ardmediathek"]["has_paid_content"] is False
+    assert platforms["ardmediathek"]["has_free_content"] is True
+    assert platforms["ardmediathek"]["paid_filter_label"] is None
+    assert platforms["amazon_prime_de"]["has_paid_content"] is True
+    assert platforms["amazon_prime_de"]["has_free_content"] is False
+    assert platforms["amazon_prime_de"]["paid_filter_label"] is None
 
 
 @pytest.mark.asyncio

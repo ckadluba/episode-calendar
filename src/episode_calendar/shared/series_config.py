@@ -16,7 +16,9 @@ class ConfiguredPlatform:
     name: str
     run_import: bool
     display: bool
-    has_prereleases: bool
+    has_paid_content: bool
+    has_free_content: bool
+    paid_filter_label: str | None
     series: tuple[tuple[str, bool, bool], ...]
 
 
@@ -57,10 +59,25 @@ def configured_platform(provider: str) -> ConfiguredPlatform:
             raise RuntimeError(
                 f"Series configuration platform {provider!r} needs boolean run_import and display"
             )
-        has_prereleases = raw_platform.get("hasPrereleases", True)
-        if not isinstance(has_prereleases, bool):
+        has_paid_content = raw_platform.get("hasPaidContent", True)
+        has_free_content = raw_platform.get("hasFreeContent", True)
+        if not isinstance(has_paid_content, bool) or not isinstance(has_free_content, bool):
             raise RuntimeError(
-                f"Series configuration platform {provider!r} needs a boolean hasPrereleases"
+                f"Series configuration platform {provider!r} needs boolean "
+                "hasPaidContent and hasFreeContent"
+            )
+        if not has_paid_content and not has_free_content:
+            raise RuntimeError(
+                f"Series configuration platform {provider!r} cannot set both "
+                "hasPaidContent and hasFreeContent to false"
+            )
+        paid_filter_label = raw_platform.get("paidFilterLabel")
+        if paid_filter_label is not None and (
+            not isinstance(paid_filter_label, str) or not paid_filter_label.strip()
+        ):
+            raise RuntimeError(
+                f"Series configuration platform {provider!r} needs a non-empty string "
+                "paidFilterLabel"
             )
         identifiers = raw_platform.get("series")
         if not isinstance(identifiers, list):
@@ -70,7 +87,9 @@ def configured_platform(provider: str) -> ConfiguredPlatform:
             name=name.strip(),
             run_import=run_import,
             display=display,
-            has_prereleases=has_prereleases,
+            has_paid_content=has_paid_content,
+            has_free_content=has_free_content,
+            paid_filter_label=paid_filter_label.strip() if paid_filter_label else None,
             series=_configured_series(provider, identifiers),
         )
 
@@ -125,19 +144,23 @@ def configured_platforms() -> tuple[ConfiguredPlatform, ...]:
     return tuple(result)
 
 
-def platform_has_prereleases(provider: str) -> bool:
-    """Return whether a platform publishes prereleases, defaulting to True when unknown."""
+def platform_paid_content(provider: str) -> tuple[bool, bool]:
+    """Return ``(has_paid_content, has_free_content)``, defaulting to ``(True, True)``."""
 
     try:
-        return configured_platform(provider).has_prereleases
+        platform = configured_platform(provider)
     except RuntimeError:
-        return True
+        return True, True
+    return platform.has_paid_content, platform.has_free_content
 
 
-def has_prereleases_by_platform() -> dict[str, bool]:
-    """Map platform identifiers to whether they publish prerelease releases."""
+def paid_content_by_platform() -> dict[str, tuple[bool, bool]]:
+    """Map platform identifiers to their ``(has_paid_content, has_free_content)`` flags."""
 
-    return {platform.identifier: platform.has_prereleases for platform in configured_platforms()}
+    return {
+        platform.identifier: (platform.has_paid_content, platform.has_free_content)
+        for platform in configured_platforms()
+    }
 
 
 def configured_series(provider: str) -> tuple[str, ...]:

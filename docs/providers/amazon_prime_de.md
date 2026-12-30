@@ -6,9 +6,10 @@ ASIN or `amzn1.dv.gti...`). See the [shared provider behavior](README.md) for th
 
 ## Specialties and deviations
 
-- **Paid-only (`paid=true`).** Every Prime Video streaming release is emitted with
-  `paid=true` because the catalogue is subscription-only. The frontend always includes these
-  releases and hides the paid toggle for Amazon platforms (see `frontend/src/App.tsx`).
+- **Paid-only (`paid=true`).** Configured with `hasPaidContent=true, hasFreeContent=false`:
+  because the catalogue is subscription-only, the importer's central paid policy forces
+  `paid=true` on every release. The frontend always includes these releases and hides the paid
+  toggle for paid-only platforms (see `frontend/src/App.tsx`).
 - **Single request, no credentials.** One `getDetailPage` call with `titleID`, `isElcano=1`, and
   `sections=Atf`/`Btf`, plus special `Accept-Language: de-DE,...` and `X-Requested-With` headers
   (`amazon_prime_de.py:118`).

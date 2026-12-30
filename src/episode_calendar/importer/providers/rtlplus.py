@@ -121,6 +121,10 @@ class RTLPlusProvider:
     parsed from the SEO markdown schedule table or the newer weekly cadence format.
     """
 
+    # RTL+ has both free and paid content (config: hasPaidContent=true,
+    # hasFreeContent=true). Its own subscription signal (value_lock) and _mark_paid()
+    # are authoritative, so the central paid policy must not infer paid content from
+    # a catalogue drop's lead before the linear airing.
     infers_catalog_paid = False
     _epg_tasks: ClassVar[dict[tuple[str, str, date], asyncio.Task[tuple[_EpgEvent, ...]]]] = {}
 

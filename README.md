@@ -142,8 +142,12 @@ Maintain provider series in `config/series.json` (override with `SERIES_CONFIG_P
 
 Each platform has an `id`, a display `name`, and a `series` list. Optional `run_import` and
 `display` booleans default to `true` at platform and series level. The optional platform-level
-`hasPrereleases` boolean (default `true`) declares whether the platform publishes early streaming
-prereleases; when `false`, imported releases are never marked as paid. All series entries use
+`hasPaidContent` and `hasFreeContent` booleans both default to `true` and must never both be
+`false`: `hasPaidContent: false` marks a free-only platform (every release is `paid=false`),
+`hasFreeContent: false` marks a paid-only platform (every release is `paid=true`), and both
+`true` marks a mixed platform whose paid releases come from the provider and the importer's
+central paid detection. Mixed platforms can optionally set `paidFilterLabel` to customize the
+label of their paid filter checkbox in the frontend. All series entries use
 an `id` field. The optional `comment` field is only documentation for humans; it does not
 configure or override the provider's series title.
 For Joyn, open `joyn.at`, accept consent, open Developer Tools → Network, reload a series

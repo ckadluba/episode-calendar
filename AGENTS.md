@@ -12,8 +12,13 @@ Alembic, httpx, pytest, uv, and Docker Compose.
   its headers, GraphQL details, and API key handling inside the Joyn adapter.
 - The initial provider lists live in `config/series.json` (override with `SERIES_CONFIG_PATH`).
   The file uses a top-level `platforms` list; each platform has an `id`, display `name`, optional
-  `run_import` and `display` booleans (both default to true), an optional `hasPrereleases` boolean
-  (default true), and a `series` list. Series entries support the same two optional booleans.
+  `run_import` and `display` booleans (both default to true), optional `hasPaidContent` and
+  `hasFreeContent` booleans (both default to true, never both false), an optional
+  `paidFilterLabel` string for mixed platforms, and a `series` list. Series entries support
+  the same two optional booleans. The two content flags define the platform's paid policy
+  centrally in the importer (`hasPaidContent=false` forces `paid=False`,
+  `hasFreeContent=false` forces `paid=True`, both true keeps provider marking plus central
+  paid detection) and drive the frontend's paid filter and release selection.
   Import with `uv run python -m episode_calendar.importer joyn`; imports must remain idempotent.
 - Series configuration entries always require an `id`; omit the optional `comment` when the ID is
   already a clear, human-readable slug.

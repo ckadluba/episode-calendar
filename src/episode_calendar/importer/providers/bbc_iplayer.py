@@ -53,6 +53,9 @@ class BBCIPlayerProvider:
     PIDs are configured rather than discovered at import time. The endpoint is public web
     metadata, but its contract is not a versioned partner API, so response validation stays
     deliberately strict and all BBC-specific parsing remains in this adapter.
+
+    Free-only platform (config: hasPaidContent=false, hasFreeContent=true): the importer
+    forces `paid=False` on every release.
     """
 
     def __init__(

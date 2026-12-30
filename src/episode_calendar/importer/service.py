@@ -25,7 +25,7 @@ from episode_calendar.importer.providers.http import is_resource_gone
 from episode_calendar.shared.db.models import Episode, EpisodeRelease, Provider, Season, Series
 from episode_calendar.shared.db.session import get_session_factory
 from episode_calendar.shared.domain import TV_BROADCAST_MATCH_TOLERANCE, ReleaseType
-from episode_calendar.shared.series_config import configured_platform, platform_has_prereleases
+from episode_calendar.shared.series_config import configured_platform, platform_paid_content
 from episode_calendar.shared.series_config import configured_series as _configured_series
 
 logger = logging.getLogger(__name__)
@@ -154,8 +154,9 @@ def detect_paid(
     this provider-independent policy only fills that flag in. Providers whose marking is
     authoritative can pass ``infer_catalog_paid=False``: Joyn's ``PREVIEW`` marking
     is "Vor TV" and only a Joyn+ badge marks paid content, so a free early drop must not
-    become paid. Callers gate on the platform's prerelease flag and run this before
-    rerun detection, so a fresh paid drop never turns its own broadcast into a rerun.
+    become paid. Callers only invoke this for platforms with both paid and free content
+    and run it before rerun detection, so a fresh paid drop never turns its own
+    broadcast into a rerun.
 
     A paid drop announces an episode that has not aired yet, so a broadcast that is no
     longer in the future never flags its earlier drop: the release has already happened
@@ -239,6 +240,49 @@ def detect_paid(
     return normalized.model_copy(update={"seasons": tuple(seasons)})
 
 
+def _with_paid(normalized: NormalizedSeries, paid: bool) -> NormalizedSeries:
+    """Apply one paid value to every release of a single-model platform."""
+
+    changed = False
+    seasons: list[NormalizedSeason] = []
+    for season in normalized.seasons:
+        episodes: list[NormalizedEpisode] = []
+        for episode in season.episodes:
+            releases = tuple(
+                release.model_copy(update={"paid": paid}) if release.paid != paid else release
+                for release in episode.releases
+            )
+            if releases != episode.releases:
+                changed = True
+                episode = episode.model_copy(update={"releases": releases})
+            episodes.append(episode)
+        seasons.append(season.model_copy(update={"episodes": tuple(episodes)}))
+    return normalized.model_copy(update={"seasons": tuple(seasons)}) if changed else normalized
+
+
+def apply_paid_policy(
+    normalized: NormalizedSeries,
+    *,
+    has_paid_content: bool,
+    has_free_content: bool,
+    infer_catalog_paid: bool = True,
+    now: datetime | None = None,
+) -> NormalizedSeries:
+    """Apply the platform's paid model from config before anything is stored.
+
+    Free-only and paid-only platforms are handled generically: every release is forced
+    to ``paid=False`` or ``paid=True``. Only mixed platforms keep their provider-marked
+    paid flag and run ``detect_paid()`` for lead-based inference (unless the adapter
+    opts out) and premiere/rerun correction.
+    """
+
+    if not has_paid_content:
+        return _with_paid(normalized, False)
+    if not has_free_content:
+        return _with_paid(normalized, True)
+    return detect_paid(normalized, now=now, infer_catalog_paid=infer_catalog_paid)
+
+
 async def import_series(
     session: AsyncSession,
     adapter: ProviderAdapter,
@@ -254,19 +298,16 @@ async def import_series(
     """
 
     normalized = await adapter.fetch_series(external_id)
-    # Prerelease inference only applies to platforms that publish prereleases (for example
-    # RTL+ or Joyn streaming before the linear airing). Paid-only adapters keep their
-    # provider-marked paid even when hasPrereleases is false; for every other
-    # platform the flag is forced off so no stale paid marking leaks in.
-    allow_paid = platform_has_prereleases(adapter.slug) or getattr(adapter, "paid_only", False)
-    if platform_has_prereleases(adapter.slug):
-        normalized = detect_paid(
-            normalized,
-            now=reference_time or datetime.now(UTC),
-            # Providers with an authoritative prerelease marking opt out of inferring a
-            # paid content from the catalogue drop's lead (Joyn: "Vor TV" is not "Vorab").
-            infer_catalog_paid=getattr(adapter, "infers_catalog_paid", True),
-        )
+    has_paid_content, has_free_content = platform_paid_content(adapter.slug)
+    normalized = apply_paid_policy(
+        normalized,
+        has_paid_content=has_paid_content,
+        has_free_content=has_free_content,
+        now=reference_time or datetime.now(UTC),
+        # Providers with an authoritative prerelease marking opt out of inferring a
+        # paid content from the catalogue drop's lead (Joyn: "Vor TV" is not "Vorab").
+        infer_catalog_paid=getattr(adapter, "infers_catalog_paid", True),
+    )
     provider = await session.scalar(select(Provider).where(Provider.slug == adapter.slug))
     if provider is None:
         provider = Provider(slug=adapter.slug, name=provider_name or adapter.slug.title())
@@ -706,7 +747,7 @@ async def import_series(
                         available_until=normalized_release.available_until,
                         url=release_url,
                         rerun=release_is_rerun,
-                        paid=normalized_release.paid and allow_paid,
+                        paid=normalized_release.paid,
                         date_from_api=normalized_release.date_from_api,
                     )
                     session.add(release)
@@ -722,7 +763,7 @@ async def import_series(
                     if release_url is not None:
                         release.url = release_url
                     release.rerun = release_is_rerun
-                    release.paid = normalized_release.paid and allow_paid
+                    release.paid = normalized_release.paid
                     release.date_from_api = (
                         release.date_from_api or normalized_release.date_from_api
                     )

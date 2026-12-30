@@ -22,7 +22,12 @@ from episode_calendar.importer.providers.base import (
 )
 from episode_calendar.shared.db.models import Episode, EpisodeRelease, Provider, Season, Series
 from episode_calendar.shared.domain import ReleaseType
-from episode_calendar.shared.series_config import displayable_series_by_platform
+from episode_calendar.shared.series_config import (
+    configured_platform,
+    displayable_series_by_platform,
+    paid_content_by_platform,
+    platform_paid_content,
+)
 
 
 class FakeProvider:
@@ -878,7 +883,7 @@ async def test_broadcast_before_drop_is_not_paid(
     assert [release.paid for release in releases] == [False]
 
 
-async def test_paid_detection_requires_platform_prereleases(
+async def test_free_only_platform_never_infers_paid(
     db_session: AsyncSession,
 ) -> None:
     class ArdEarlyDropProvider:
@@ -917,14 +922,14 @@ async def test_paid_detection_requires_platform_prereleases(
     await import_series(db_session, ArdEarlyDropProvider(), "ignored")
 
     releases = list(await db_session.scalars(select(EpisodeRelease)))
-    # The platform never publishes prereleases, so the early drop stays regular.
+    # The platform has no paid content, so the early drop stays regular.
     # The TV broadcast is dropped because a real catalogue streaming release exists.
     assert len(releases) == 1
     assert releases[0].release_type is ReleaseType.STREAMING
     assert [release.paid for release in releases] == [False]
 
 
-async def test_paid_flags_are_not_persisted_without_prereleases(
+async def test_free_only_platform_forces_paid_false(
     db_session: AsyncSession,
 ) -> None:
     class ArdCatalogProvider:
@@ -963,12 +968,11 @@ async def test_paid_flags_are_not_persisted_without_prereleases(
     assert release.paid is False
 
 
-async def test_paid_only_adapter_keeps_paid_without_prereleases(
+async def test_paid_only_platform_forces_paid_true(
     db_session: AsyncSession,
 ) -> None:
     class PaidOnlyCatalogProvider:
         slug = "amazon_prime_de"
-        paid_only = True
 
         async def fetch_series(self, external_id: str) -> NormalizedSeries:
             return NormalizedSeries(
@@ -987,7 +991,7 @@ async def test_paid_only_adapter_keeps_paid_without_prereleases(
                                     NormalizedEpisodeRelease(
                                         release_type=ReleaseType.STREAMING,
                                         release_at=datetime(2026, 10, 10, 0, 15, tzinfo=UTC),
-                                        paid=True,
+                                        paid=False,
                                     ),
                                 ),
                             ),
@@ -2713,6 +2717,85 @@ def test_configured_bbc_series_accepts_labeled_ids(tmp_path, monkeypatch) -> Non
     )
 
     assert configured_series("bbc_iplayer") == ("m1234567",)
+
+
+def test_paid_content_flags_default_to_mixed(tmp_path, monkeypatch) -> None:
+    config_path = tmp_path / "series.json"
+    config_path.write_text(
+        '{"platforms": [{"id": "joyn", "name": "Joyn.at", "series": []}, '
+        '{"id": "bbc_iplayer", "name": "BBC iPlayer", "hasPaidContent": false, "series": []}, '
+        '{"id": "amazon_prime_de", "name": "Amazon Prime DE", '
+        '"hasFreeContent": false, "series": []}]}',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        "episode_calendar.shared.series_config.get_settings",
+        lambda: SimpleNamespace(series_config_path=str(config_path)),
+    )
+
+    assert platform_paid_content("joyn") == (True, True)
+    assert platform_paid_content("unknown") == (True, True)
+    assert paid_content_by_platform() == {
+        "joyn": (True, True),
+        "bbc_iplayer": (False, True),
+        "amazon_prime_de": (True, False),
+    }
+
+
+def test_paid_content_flags_reject_both_false(tmp_path, monkeypatch) -> None:
+    config_path = tmp_path / "series.json"
+    config_path.write_text(
+        '{"platforms": [{"id": "joyn", "name": "Joyn.at", '
+        '"hasPaidContent": false, "hasFreeContent": false, "series": []}]}',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        "episode_calendar.shared.series_config.get_settings",
+        lambda: SimpleNamespace(series_config_path=str(config_path)),
+    )
+
+    with pytest.raises(RuntimeError, match="hasPaidContent and hasFreeContent"):
+        paid_content_by_platform()
+
+
+def test_paid_content_flags_reject_non_booleans(tmp_path, monkeypatch) -> None:
+    config_path = tmp_path / "series.json"
+    config_path.write_text(
+        '{"platforms": [{"id": "joyn", "name": "Joyn.at", '
+        '"hasPaidContent": "false", "series": []}]}',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        "episode_calendar.shared.series_config.get_settings",
+        lambda: SimpleNamespace(series_config_path=str(config_path)),
+    )
+
+    with pytest.raises(RuntimeError, match="boolean hasPaidContent and hasFreeContent"):
+        configured_platform("joyn")
+
+
+def test_paid_filter_label_is_optional_and_must_be_non_empty(tmp_path, monkeypatch) -> None:
+    config_path = tmp_path / "series.json"
+    config_path.write_text(
+        '{"platforms": [{"id": "joyn", "name": "Joyn.at", '
+        '"paidFilterLabel": " Joyn+ Releases anzeigen ", "series": []}, '
+        '{"id": "rtlplus", "name": "RTL+", "series": []}]}',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        "episode_calendar.shared.series_config.get_settings",
+        lambda: SimpleNamespace(series_config_path=str(config_path)),
+    )
+
+    assert configured_platform("joyn").paid_filter_label == "Joyn+ Releases anzeigen"
+    assert configured_platform("rtlplus").paid_filter_label is None
+
+    config_path.write_text(
+        '{"platforms": [{"id": "joyn", "name": "Joyn.at", "paidFilterLabel": "  ", "series": []}]}',
+        encoding="utf-8",
+    )
+    with pytest.raises(RuntimeError, match="paidFilterLabel"):
+        configured_platform("joyn")
 
 
 @pytest.mark.asyncio

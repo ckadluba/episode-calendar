@@ -7,6 +7,8 @@ the baseline.
 
 ## Specialties and deviations
 
+- **Free-only (`paid=false`).** Configured with `hasPaidContent=false, hasFreeContent=true`:
+  the importer's central paid policy forces `paid=false` on every release.
 - **Two-phase fetch, no credentials.** The HTML page `{stv_player_url}/summary/{slug}` is scraped
   for `/episode/{4-char id}/{slug}` links (after unescaping `\/`, order-preserving dedup), then each
   episode is read from `{stv_api_url}/episodes/{short_id}` (`stv.py:127`, `stv.py:135`,

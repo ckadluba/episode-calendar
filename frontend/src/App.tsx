@@ -15,7 +15,13 @@ import {
 } from "./auth";
 
 type Series = { id: string; title: string; platform: string; platform_id: string; description: string | null };
-type Platform = { id: string; name: string; has_prereleases: boolean };
+type Platform = {
+  id: string;
+  name: string;
+  has_paid_content: boolean;
+  has_free_content: boolean;
+  paid_filter_label?: string | null;
+};
 export type Release = { release_type: string; release_at: string; url: string | null; paid: boolean };
 type Episode = {
   id: string; series_id: string; season_number: number | null; number: number | null;
@@ -93,23 +99,27 @@ function migrateLegacyLocalStorage() {
 type CalendarWeek = "before-last" | "last" | "current" | "next" | "after-next";
 type PaidPreferences = Record<string, boolean>;
 
-// Amazon Prime Video only has paid/subscription content: every Amazon release is
-// imported with `paid=true`. For amazon_prime_de and
-// amazon_prime_uk we therefore hardcode the "Vorab" / paid filter preference to
-// `true` in every settings API request and hide the toggle in the filter UI —
-// otherwise switching off "Vorab" for other platforms would hide all Amazon
-// episodes. Other platforms keep their user-facing paid toggle.
-const PAID_ONLY_PLATFORMS = new Set(["amazon_prime_de", "amazon_prime_uk"]);
+// Paid-only platforms (has_paid_content=true, has_free_content=false) always include
+// their releases: the paid filter preference is forced to `true` and hidden in the
+// filter UI so switching off paid releases for other platforms cannot hide them.
+// Mixed platforms (both flags true) keep their user-facing paid toggle; the label
+// comes from the platform's `paidFilterLabel` config.
 
-const PAID_FILTER_LABELS: Record<string, string> = {
-  joyn: "Joyn+ Releases anzeigen",
-  rtlplus: "Kostenpflichtige Abo Releases anzeigen (RTL+ Basic/Premium)",
-};
+function paidOnlySet(platforms: readonly Platform[]): Set<string> {
+  return new Set(
+    platforms
+      .filter((platform) => platform.has_paid_content && !platform.has_free_content)
+      .map((platform) => platform.id),
+  );
+}
 
-function withForcedPaidPreferences(preferences: PaidPreferences): PaidPreferences {
+function withForcedPaidPreferences(
+  preferences: PaidPreferences,
+  paidOnlyPlatforms: ReadonlySet<string>,
+): PaidPreferences {
   return {
     ...preferences,
-    ...Object.fromEntries([...PAID_ONLY_PLATFORMS].map((platformId) => [platformId, true])),
+    ...Object.fromEntries([...paidOnlyPlatforms].map((platformId) => [platformId, true])),
   };
 }
 
@@ -223,7 +233,7 @@ export function selectCalendarRelease(
   includePaid: boolean,
   from?: Date,
   to?: Date,
-  hasPrereleases = true,
+  hasMixedContent = true,
 ): Release | null {
   // Select one canonical release for the episode before applying the calendar
   // window. Otherwise the same episode can appear once as a paid release and again
@@ -244,9 +254,9 @@ export function selectCalendarRelease(
   const regular = newest(regularCatalogReleases);
   // A regular streaming date after the linear premiere is a catalog artifact
   // (RTL+ catalog times are prereleases that precede their EPG airing) and must
-  // not displace the premiere in the calendar. Platforms without prereleases do
-  // not have this artifact, so a later catalog date is the actual premiere.
-  const canonical = hasPrereleases && tv && regular && Date.parse(regular.release_at) > Date.parse(tv.release_at)
+  // not displace the premiere in the calendar. Single-model platforms do not have
+  // this artifact, so a later catalog date is the actual premiere.
+  const canonical = hasMixedContent && tv && regular && Date.parse(regular.release_at) > Date.parse(tv.release_at)
     ? tv
     : (regular ?? tv);
   const selected = (includePaid ? newest(paidReleases) : null) ?? canonical;
@@ -313,11 +323,12 @@ function EpisodeTile({ episode, release, seriesTitle, color, seen, onToggleSeen,
   </article>;
 }
 
-function SeriesFilterPage({ series, selectedIds, paidPreferences, paidEnabledPlatforms, onSave, onDiscard }: {
+function SeriesFilterPage({ series, selectedIds, paidPreferences, paidEnabledPlatforms, paidFilterLabels, onSave, onDiscard }: {
   series: Series[];
   selectedIds: string[];
   paidPreferences: PaidPreferences;
   paidEnabledPlatforms: ReadonlySet<string>;
+  paidFilterLabels: ReadonlyMap<string, string>;
   onSave: (ids: string[], paidPreferences: PaidPreferences) => void;
   onDiscard: () => void;
 }) {
@@ -376,11 +387,11 @@ function SeriesFilterPage({ series, selectedIds, paidPreferences, paidEnabledPla
         </label></h2>{paidEnabledPlatforms.has(group.platformId) && <label className="paid-filter-option">
             <input
               type="checkbox"
-              aria-label={PAID_FILTER_LABELS[group.platformId] ?? "Nur-mit-Abo-Releases anzeigen"}
+              aria-label={paidFilterLabels.get(group.platformId) ?? "Nur-mit-Abo-Releases anzeigen"}
               checked={draftPaidPreferences[group.platformId] !== false}
               onChange={() => setDraftPaidPreferences((current) => ({ ...current, [group.platformId]: current[group.platformId] === false }))}
             />
-            {PAID_FILTER_LABELS[group.platformId] ?? "Nur-mit-Abo-Releases anzeigen"}
+            {paidFilterLabels.get(group.platformId) ?? "Nur-mit-Abo-Releases anzeigen"}
           </label>}</div>
         {group.series.map((item) => <label className="series-filter-option" key={item.id}>
           <input type="checkbox" checked={draftIds.includes(item.id)} onChange={() => toggle(item.id)} />
@@ -421,19 +432,34 @@ export function App() {
   const lastSyncedRef = useRef("");
   const settingsVersionRef = useRef(0);
 
-  const hasPrereleasesByPlatform = useMemo(
-    () => new Map(platforms.map((platform) => [platform.id, platform.has_prereleases])),
+  const platformById = useMemo(
+    () => new Map(platforms.map((platform) => [platform.id, platform])),
     [platforms],
   );
+  const platformsRef = useRef<Platform[]>(platforms);
+  platformsRef.current = platforms;
+  const paidOnlyPlatforms = useMemo(() => paidOnlySet(platforms), [platforms]);
   const paidEnabledPlatforms = useMemo(
     () =>
       new Set(
         platforms
-          .filter((platform) => platform.has_prereleases && !PAID_ONLY_PLATFORMS.has(platform.id))
+          .filter((platform) => platform.has_paid_content && platform.has_free_content)
           .map((platform) => platform.id),
       ),
     [platforms],
   );
+  const paidFilterLabels = useMemo(
+    () => new Map(
+      platforms
+        .filter((platform) => platform.paid_filter_label)
+        .map((platform) => [platform.id, platform.paid_filter_label as string]),
+    ),
+    [platforms],
+  );
+  const hasMixedContent = (platformId: string) => {
+    const platform = platformById.get(platformId);
+    return platform ? platform.has_paid_content && platform.has_free_content : true;
+  };
   const seenEpisodes = useMemo(() => new Set(seenEpisodeIds), [seenEpisodeIds]);
 
   // Explain local-only storage once, the first time a signed-out user changes a
@@ -453,7 +479,7 @@ export function App() {
     setSelectedSeriesIds(data.series_selection.selected);
     setKnownSeriesIds(data.series_selection.known);
     setSeriesSelectionInitialized(true);
-    setPaidPreferences(withForcedPaidPreferences(data.paid_preferences));
+    setPaidPreferences(withForcedPaidPreferences(data.paid_preferences, paidOnlySet(platformsRef.current)));
     setSeenEpisodeIds(data.seen_episode_ids);
   }, []);
 
@@ -605,13 +631,13 @@ export function App() {
       : readLocal<unknown>(PAID_PREFERENCES_KEY, {});
     const stored = saved && typeof saved === "object" ? saved as Record<string, unknown> : {};
     const platformIds = [
-      ...new Set([...series.map((item) => item.platform_id), ...PAID_ONLY_PLATFORMS]),
+      ...new Set([...series.map((item) => item.platform_id), ...paidOnlyPlatforms]),
     ];
     setPaidPreferences(withForcedPaidPreferences(Object.fromEntries(platformIds.map((platformId) => [
       platformId,
       stored[platformId] !== false,
-    ]))));
-  }, [series, settingsReady]);
+    ])), paidOnlyPlatforms));
+  }, [series, settingsReady, paidOnlyPlatforms]);
   useEffect(() => {
     if (Object.keys(paidPreferences).length) {
       localStorage.setItem(PAID_PREFERENCES_KEY, JSON.stringify(paidPreferences));
@@ -675,15 +701,15 @@ export function App() {
   const filtered = episodes
     .filter((episode) => selectedSeriesIds.includes(episode.series_id))
     .flatMap((episode) => {
-      // Amazon paid-only platforms always include their releases (toggle hidden).
-      const includePaid = PAID_ONLY_PLATFORMS.has(episode.platform_id)
+      // Paid-only platforms always include their releases (toggle hidden).
+      const includePaid = paidOnlyPlatforms.has(episode.platform_id)
         || paidPreferences[episode.platform_id] !== false;
       const release = selectCalendarRelease(
         episode,
         includePaid,
         weekStart,
         weekEnd,
-        hasPrereleasesByPlatform.get(episode.platform_id) ?? true,
+        hasMixedContent(episode.platform_id),
       );
       return release ? [{ episode, release }] : [];
     });
@@ -710,12 +736,13 @@ export function App() {
       selectedIds={selectedSeriesIds}
       paidPreferences={paidPreferences}
       paidEnabledPlatforms={paidEnabledPlatforms}
+      paidFilterLabels={paidFilterLabels}
       onSave={(ids, preferences) => {
         if (!sameSelection(ids, selectedSeriesIds) || !samePaidPreferences(preferences, paidPreferences)) {
           showLocalOnlyNotice();
         }
         setSelectedSeriesIds(ids);
-        setPaidPreferences(withForcedPaidPreferences(preferences));
+        setPaidPreferences(withForcedPaidPreferences(preferences, paidOnlyPlatforms));
         setFilterOpen(false);
       }}
       onDiscard={() => setFilterOpen(false)}

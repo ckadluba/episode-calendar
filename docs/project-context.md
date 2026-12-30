@@ -57,20 +57,24 @@ vernichtet.
 
 `config/series.json` enthält aktuell 8 Plattformen und 82 Serien:
 
-| Plattform | Serien | Prereleases |
+| Plattform | Serien | Paid-Modell |
 | --- | ---: | --- |
-| Joyn.at | 27 | ja |
-| RTL+ | 23 | ja |
-| BBC iPlayer | 13 | nein |
-| Channel 4 | 4 | nein |
-| ARD Mediathek | 2 | nein |
-| STV Player | 2 | nein |
-| Amazon Prime DE | 6 | nein |
-| Amazon Prime UK | 5 | nein |
+| Joyn.at | 27 | gemischt (`hasPaidContent=true`, `hasFreeContent=true`) |
+| RTL+ | 23 | gemischt (`hasPaidContent=true`, `hasFreeContent=true`) |
+| BBC iPlayer | 13 | gratis (`hasPaidContent=false`, `hasFreeContent=true`) |
+| Channel 4 | 4 | gratis (`hasPaidContent=false`, `hasFreeContent=true`) |
+| ARD Mediathek | 2 | gratis (`hasPaidContent=false`, `hasFreeContent=true`) |
+| STV Player | 2 | gratis (`hasPaidContent=false`, `hasFreeContent=true`) |
+| Amazon Prime DE | 6 | bezahlt (`hasPaidContent=true`, `hasFreeContent=false`) |
+| Amazon Prime UK | 5 | bezahlt (`hasPaidContent=true`, `hasFreeContent=false`) |
 
-Plattformen und Serien können `run_import` und `display` deaktivieren; Plattformen können mit
-`hasPrereleases` deklarieren, ob frühe kostenpflichtige Katalog-Releases existieren. Die IDs in
-der Konfiguration sind provider-spezifische externe IDs, nicht die internen UUIDs aus der DB.
+Plattformen und Serien können `run_import` und `display` deaktivieren; Plattformen deklarieren mit
+`hasPaidContent` und `hasFreeContent` (beide default `true`, nie beide `false`) ihr Paid-Modell.
+Das Paid-Modell wird zentral im Importer angewendet und steuert zusätzlich Paid-Filter und
+Release-Auswahl in API und Frontend. Gemischte Plattformen können optional ein
+`paidFilterLabel` für die Beschriftung des Paid-Filter-Kontrollkästchens setzen. Die IDs in
+der Konfiguration sind provider-spezifische
+externe IDs, nicht die internen UUIDs aus der DB.
 `SERIES_CONFIG_PATH` kann die Datei ersetzen.
 
 Provider-HTTP- und Payload-Wissen bleibt ausschließlich in
@@ -89,8 +93,10 @@ Badge-Farbe in `frontend/src/styles.css`.
 - Reruns werden zentral aus früheren regulären Katalog-/Broadcast-Releases abgeleitet; eine
   zusätzliche Broadcast-Airing darf nicht die Premiere ersetzen.
 - Eine frühe Katalogveröffentlichung wird nur innerhalb des zentralen Lead-Fensters von 1 bis 14
-  Tagen vor der ersten Broadcast-Zeit als `paid` inferiert, und nur bei Plattformen mit
-  Prerelease-Unterstützung.
+  Tagen vor der ersten Broadcast-Zeit als `paid` inferiert, und nur bei gemischten Plattformen
+  (`hasPaidContent=true` und `hasFreeContent=true`), sofern der Provider nicht selbst eine
+  autoritative Paid-Markierung liefert (`infers_catalog_paid = False`).
+- Reine Gratisplattformen erhalten zentral `paid=false`, reine Bezahlplattformen `paid=true`.
 - Joyn `PREVIEW` bedeutet „Vor TV“ für Gratisnutzer und ist kein Paid-/Prerelease-Signal. Nur
   Joyn+ (`PLUS`/`PREMIUM`) zählt als kostenpflichtig.
 - Bei jeder Änderung an Import-/Release-Logik verlangt `AGENTS.md` einen Full-Import-Vergleich in

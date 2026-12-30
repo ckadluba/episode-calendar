@@ -4,7 +4,11 @@ from episode_calendar.importer.providers.amazon_prime_de import AmazonPrimeProvi
 
 
 class AmazonPrimeUKProvider(AmazonPrimeProvider):
-    """Amazon Prime Video United Kingdom adapter."""
+    """Amazon Prime Video United Kingdom adapter.
+
+    Paid-only platform (config: hasPaidContent=true, hasFreeContent=false): the importer
+    forces `paid=True` on every release.
+    """
 
     provider_slug = "amazon_prime_uk"
     provider_label = "Amazon Prime UK"

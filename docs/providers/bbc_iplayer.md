@@ -35,5 +35,8 @@ The configured `id` is a BBC programme PID (e.g. `m002csng`). See the
   dropped (`bbc_iplayer.py:291`, `bbc_iplayer.py:267`).
 - **URL** is always synthesized as `https://www.bbc.co.uk/iplayer/episode/{id}`
   (`bbc_iplayer.py:279`).
-- Never sets `paid`, `rerun`, or a derived (non-placeholder) `date_from_api=false` date. It only
-  calls the shared `filter_obsolete_seasons()` and does not use `merge_epg()` (`bbc_iplayer.py:144`).
+- **Free-only (`paid=false`).** Configured with `hasPaidContent=false, hasFreeContent=true`:
+  the importer's central paid policy forces `paid=false` on every release, so the adapter never
+  sets `paid`. It also never sets `rerun` or a derived (non-placeholder)
+  `date_from_api=false` date; it only calls the shared `filter_obsolete_seasons()` and does not
+  use `merge_epg()` (`bbc_iplayer.py:144`).
