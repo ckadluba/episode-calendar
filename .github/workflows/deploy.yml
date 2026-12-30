@@ -71,7 +71,6 @@ jobs:
           -target=google_service_account.runtime
           -target=google_service_account.import_runtime
           -target=google_project_iam_member.cloud_sql_client
-          -target=google_project_iam_member.cloud_sql_client_import
           -target=google_secret_manager_secret.database_url
           -target=google_secret_manager_secret.joyn_api_key
           -target=google_secret_manager_secret.rtlplus_client_secret

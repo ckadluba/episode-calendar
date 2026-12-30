@@ -453,6 +453,17 @@ The Cloud SQL configuration explicitly uses the `ENTERPRISE` edition because `db
 not available in `ENTERPRISE_PLUS`. If an apply fails part-way through, fix the issue and run
 the same apply again.
 
+The importer uses a separate service account so the public API does not receive provider secrets.
+Because the GitHub deploy identity is deliberately not allowed to modify project-wide IAM
+policies, grant this service account Cloud SQL access once with your administrator identity:
+
+```shell
+./scripts/grant-import-cloudsql-access.sh --project PROJECT_ID
+```
+
+Run this after the Terraform apply has created `episode-calendar-import`. The command is safe to
+repeat and must succeed before the importer job is deployed.
+
 ### Step 6 — Store the secrets
 
 The Terraform apply created empty secrets. Add their first versions now; use the same database
