@@ -69,7 +69,7 @@ resource "google_service_account" "runtime" {
 }
 
 resource "google_service_account" "import_runtime" {
-  account_id   = "${var.service_name}-import-runtime"
+  account_id   = "${var.service_name}-import"
   display_name = "Episode Calendar import runtime"
 }
 
