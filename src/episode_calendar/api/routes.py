@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -21,6 +21,9 @@ from episode_calendar.shared.series_config import (
 
 router = APIRouter(prefix="/api/v1")
 DEFAULT_TIMEZONE = "Europe/Vienna"
+DEFAULT_EPISODE_LIMIT = 200
+MAX_EPISODE_LIMIT = 500
+MAX_EPISODE_OFFSET = 10_000
 
 
 def _parse_include_paid(value: str) -> frozenset[str] | None:
@@ -196,27 +199,22 @@ async def list_episodes(
     include_release_history: bool = Query(  # noqa: B008
         default=False, alias="includeReleaseHistory"
     ),
+    limit: int = Query(default=DEFAULT_EPISODE_LIMIT, ge=1, le=MAX_EPISODE_LIMIT),
+    offset: int = Query(default=0, ge=0, le=MAX_EPISODE_OFFSET),
     session: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> list[EpisodeResponse]:
     for value, name in ((from_, "from"), (to, "to")):
         if value is not None and (value.tzinfo is None or value.utcoffset() is None):
             raise HTTPException(status_code=422, detail=f"{name} must be timezone-aware")
     paid_platforms = _parse_include_paid(include_paid)
-    statement = (
-        select(Episode, Season.series_id, Season.number, Series.external_id, Provider.slug)
-        .join(Episode.season)
-        .join(Series, Series.id == Season.series_id)
-        .join(Provider, Provider.id == Series.provider_id)
-        .join(EpisodeRelease, EpisodeRelease.episode_id == Episode.id)
-        .options(selectinload(Episode.releases).selectinload(EpisodeRelease.provider))
-    )
+    conditions = []
     if not include_reruns:
-        statement = statement.where(EpisodeRelease.rerun.is_(False))
-    statement = statement.where(_paid_filter(paid_platforms))
+        conditions.append(EpisodeRelease.rerun.is_(False))
+    conditions.append(_paid_filter(paid_platforms))
     if series is not None:
-        statement = statement.where(Season.series_id == series)
+        conditions.append(Season.series_id == series)
     if platform is not None:
-        statement = statement.where(Series.provider.has(Provider.slug == platform))
+        conditions.append(Series.provider.has(Provider.slug == platform))
     if from_ is not None or to is not None:
         window_conditions = [_paid_filter(paid_platforms)]
         if not include_reruns:
@@ -225,7 +223,34 @@ async def list_episodes(
             window_conditions.append(EpisodeRelease.release_at >= from_)
         if to is not None:
             window_conditions.append(EpisodeRelease.release_at <= to)
-        statement = statement.where(Episode.releases.any(and_(*window_conditions)))
+        conditions.append(Episode.releases.any(and_(*window_conditions)))
+
+    episode_ids_statement = (
+        select(Episode.id)
+        .join(Episode.season)
+        .join(Series, Series.id == Season.series_id)
+        .join(Provider, Provider.id == Series.provider_id)
+        .join(EpisodeRelease, EpisodeRelease.episode_id == Episode.id)
+        .where(*conditions)
+        .group_by(Episode.id)
+        .order_by(func.min(EpisodeRelease.release_at), Episode.id)
+        .offset(offset)
+        .limit(limit)
+    )
+    episode_ids = list(await session.scalars(episode_ids_statement))
+    if not episode_ids:
+        return []
+
+    statement = (
+        select(Episode, Season.series_id, Season.number, Series.external_id, Provider.slug)
+        .join(Episode.season)
+        .join(Series, Series.id == Season.series_id)
+        .join(Provider, Provider.id == Series.provider_id)
+        .join(EpisodeRelease, EpisodeRelease.episode_id == Episode.id)
+        .options(selectinload(Episode.releases).selectinload(EpisodeRelease.provider))
+        .where(Episode.id.in_(episode_ids))
+        .where(*conditions)
+    )
     statement = statement.order_by(EpisodeRelease.release_at, Episode.id)
     rows = (await session.execute(statement)).all()
     displayable_series = displayable_series_by_platform()
@@ -312,6 +337,8 @@ async def list_current_week_episodes(
         include_reruns=include_reruns,
         include_paid=include_paid,
         include_release_history=include_release_history,
+        limit=DEFAULT_EPISODE_LIMIT,
+        offset=0,
         session=session,
     )
 
@@ -337,6 +364,8 @@ async def list_before_last_week_episodes(
         include_reruns=include_reruns,
         include_paid=include_paid,
         include_release_history=include_release_history,
+        limit=DEFAULT_EPISODE_LIMIT,
+        offset=0,
         session=session,
     )
 
@@ -362,6 +391,8 @@ async def list_last_week_episodes(
         include_reruns=include_reruns,
         include_paid=include_paid,
         include_release_history=include_release_history,
+        limit=DEFAULT_EPISODE_LIMIT,
+        offset=0,
         session=session,
     )
 
@@ -387,6 +418,8 @@ async def list_next_week_episodes(
         include_reruns=include_reruns,
         include_paid=include_paid,
         include_release_history=include_release_history,
+        limit=DEFAULT_EPISODE_LIMIT,
+        offset=0,
         session=session,
     )
 
@@ -412,5 +445,7 @@ async def list_after_next_week_episodes(
         include_reruns=include_reruns,
         include_paid=include_paid,
         include_release_history=include_release_history,
+        limit=DEFAULT_EPISODE_LIMIT,
+        offset=0,
         session=session,
     )
