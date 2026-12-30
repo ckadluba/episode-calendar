@@ -68,6 +68,8 @@ resource "google_service_account" "runtime" {
   display_name = "Episode Calendar API and migration runtime"
 }
 
+# The importer also needs roles/cloudsql.client. That project-level grant is
+# intentionally applied once by an administrator instead of by the CI identity.
 resource "google_service_account" "import_runtime" {
   account_id   = "${var.service_name}-import"
   display_name = "Episode Calendar import runtime"
@@ -77,12 +79,6 @@ resource "google_project_iam_member" "cloud_sql_client" {
   project = var.project_id
   role    = "roles/cloudsql.client"
   member  = "serviceAccount:${google_service_account.runtime.email}"
-}
-
-resource "google_project_iam_member" "cloud_sql_client_import" {
-  project = var.project_id
-  role    = "roles/cloudsql.client"
-  member  = "serviceAccount:${google_service_account.import_runtime.email}"
 }
 
 resource "google_secret_manager_secret" "database_url" {
