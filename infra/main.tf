@@ -41,13 +41,17 @@ resource "google_sql_database_instance" "postgres" {
   database_version = "POSTGRES_16"
   region           = var.region
   settings {
-    edition                      = "ENTERPRISE"
-    tier                         = "db-f1-micro"
-    availability_type            = "ZONAL"
-    disk_type                    = "PD_SSD"
-    disk_size                    = 10
-    deletion_protection_enabled  = true
+    edition                     = "ENTERPRISE"
+    tier                        = "db-f1-micro"
+    availability_type           = "ZONAL"
+    disk_type                   = "PD_SSD"
+    disk_size                   = 10
+    deletion_protection_enabled = true
+    connector_enforcement       = "REQUIRED"
     backup_configuration { enabled = true }
+    ip_configuration {
+      ssl_mode = "ENCRYPTED_ONLY"
+    }
   }
   deletion_protection = true
   depends_on          = [google_project_service.required]
