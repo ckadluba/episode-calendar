@@ -26,6 +26,10 @@ MAX_EPISODE_LIMIT = 500
 MAX_EPISODE_OFFSET = 10_000
 
 
+def _now(tz=None) -> datetime:
+    return datetime.now(tz)
+
+
 def _parse_include_paid(value: str) -> frozenset[str] | None:
     """Parse paid platforms; ``None`` means paid releases are enabled everywhere."""
 
@@ -315,7 +319,7 @@ def _calendar_week_window(
         raise HTTPException(
             status_code=422, detail="timezone must be a valid IANA timezone"
         ) from exc
-    today = datetime.now(timezone).date()
+    today = _now(timezone).date()
     start_date = today - timedelta(days=today.weekday()) + timedelta(days=7 * offset)
     start = datetime.combine(start_date, datetime.min.time(), tzinfo=timezone)
     end = start + timedelta(days=7)

@@ -1008,7 +1008,9 @@ class RTLPlusProvider:
                 )
                 if isinstance(block_title, str):
                     schedule_labels.append(block_title)
-        releases = self._schedule(first.get("seo"), "\n".join(schedule_labels))
+        clock = getattr(self, "_clock", None)
+        now = (clock() if clock is not None else datetime.now(UTC)).astimezone(UTC)
+        releases = self._schedule(first.get("seo"), "\n".join(schedule_labels), now=now)
         diffusion_release = self._diffusion_release(first.get("seo"))
         season_numbers: set[int] = set()
         for payload in pages:
@@ -1080,7 +1082,7 @@ class RTLPlusProvider:
             if (
                 highest_season_number is not None
                 and premiere is not None
-                and premiere.date() >= datetime.now(ZoneInfo("Europe/Vienna")).date()
+                and premiere.date() >= now.astimezone(ZoneInfo("Europe/Vienna")).date()
             ):
                 announced_new_season_number = highest_season_number + 1
                 season_numbers.add(announced_new_season_number)
@@ -1193,7 +1195,7 @@ class RTLPlusProvider:
                     requires_subscription = self._requires_subscription(raw)
                     release_tuple = (
                         (
-                            first_seen_release(datetime.now(UTC), url=series_url).model_copy(
+                            first_seen_release(now, url=series_url).model_copy(
                                 update={"paid": requires_subscription}
                             ),
                         )
@@ -1343,7 +1345,9 @@ class RTLPlusProvider:
         return None
 
     @staticmethod
-    def _schedule(seo: Any, extra_text: str = "") -> dict[int, datetime]:
+    def _schedule(
+        seo: Any, extra_text: str = "", *, now: datetime | None = None
+    ) -> dict[int, datetime]:
         metadata = seo.get("metadata", {}) if isinstance(seo, dict) else {}
         if not isinstance(metadata, dict):
             return {}
@@ -1352,17 +1356,17 @@ class RTLPlusProvider:
         )
         if not isinstance(text, str):
             return {}
+        timezone = ZoneInfo("Europe/Vienna")
+        reference = now.astimezone(timezone) if now is not None else datetime.now(timezone)
         title = metadata.get("title", "")
         title_year = re.search(r"\b(20\d{2})\b", title) if isinstance(title, str) else None
         # Schedule dates usually omit the year; use the page title when it identifies
-        # the current season and otherwise use the current year.
-        year = int(title_year.group(1)) if title_year else datetime.now().year
+        # the current season and otherwise use the reference year.
+        year = int(title_year.group(1)) if title_year else reference.year
         result: dict[int, datetime] = {}
         for match in _DATE_RE.finditer(text):
             episode, day, month, hour, minute = map(int, match.groups())
-            result[episode] = datetime(
-                year, month, day, hour, minute, tzinfo=ZoneInfo("Europe/Vienna")
-            )
+            result[episode] = datetime(year, month, day, hour, minute, tzinfo=timezone)
         if result:
             return result
 
@@ -1381,7 +1385,7 @@ class RTLPlusProvider:
                 int(day),
                 int(hour),
                 int(minute or 0),
-                tzinfo=ZoneInfo("Europe/Vienna"),
+                tzinfo=timezone,
             )
         if result:
             latest = max(result.values())
@@ -1393,8 +1397,6 @@ class RTLPlusProvider:
                         pass
             return result
 
-        timezone = ZoneInfo("Europe/Vienna")
-        now = datetime.now(timezone)
         start_match = _START_DATE_RE.search(text)
         if not start_match:
             # A cadence without a start date is not enough to date an episode. In
@@ -1403,7 +1405,7 @@ class RTLPlusProvider:
         day = int(start_match.group(1))
         month = _MONTHS[start_match.group(2).lower()]
         start = datetime(year, month, day, tzinfo=timezone)
-        if start > now + timedelta(days=31):
+        if start > reference + timedelta(days=31):
             start = start.replace(year=year - 1)
 
         return {episode: start + timedelta(weeks=episode - 1) for episode in range(1, 53)}

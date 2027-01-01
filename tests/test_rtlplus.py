@@ -135,7 +135,9 @@ def test_normalizes_layout_items_and_schedule() -> None:
             }
         ],
     }
-    result = RTLPlusProvider._normalize(RTLPlusProvider.__new__(RTLPlusProvider), "6405", [payload])
+    provider = RTLPlusProvider.__new__(RTLPlusProvider)
+    provider._clock = lambda: datetime(2026, 8, 1, tzinfo=UTC)
+    result = RTLPlusProvider._normalize(provider, "6405", [payload])
     episode = result.seasons[0].episodes[0]
     assert episode.external_id == "clip_1"
     assert episode.releases[0].release_at == datetime(2026, 9, 1, tzinfo=ZoneInfo("Europe/Vienna"))
@@ -821,7 +823,10 @@ def test_epg_event_uses_id_when_code_is_missing() -> None:
 
 
 def test_schedule_supports_current_weekly_rtl_format() -> None:
-    schedule = RTLPlusProvider._schedule({"metadata": {"text": "Mittwochs, ab 12. August"}})
+    schedule = RTLPlusProvider._schedule(
+        {"metadata": {"text": "Mittwochs, ab 12. August"}},
+        now=datetime(2026, 8, 12, tzinfo=ZoneInfo("Europe/Vienna")),
+    )
 
     assert schedule[6] == datetime(2026, 9, 16, tzinfo=ZoneInfo("Europe/Vienna"))
     assert schedule[7] == datetime(2026, 9, 23, tzinfo=ZoneInfo("Europe/Vienna"))
@@ -834,7 +839,8 @@ def test_schedule_reads_date_and_cadence_from_separate_metadata_fields() -> None
                 "title": "Are You The One - Realitystars in Love, ab 12. August auf RTL+",
                 "text": "Erstausstrahlung 2021\nMittwochs",
             }
-        }
+        },
+        now=datetime(2026, 8, 12, tzinfo=ZoneInfo("Europe/Vienna")),
     )
 
     assert schedule[7] == datetime(2026, 9, 23, tzinfo=ZoneInfo("Europe/Vienna"))
@@ -847,7 +853,8 @@ def test_schedule_uses_start_date_weekday_when_block_has_no_cadence() -> None:
                 "title": "Love Island VIP 2026",
                 "description": "Die neue Staffel startet ab dem 16. September.",
             }
-        }
+        },
+        now=datetime(2026, 9, 1, tzinfo=ZoneInfo("Europe/Vienna")),
     )
 
     assert schedule[1] == datetime(2026, 9, 16, tzinfo=ZoneInfo("Europe/Vienna"))
@@ -864,7 +871,8 @@ def test_schedule_uses_streaming_dates_from_rtl_schedule_table() -> None:
                     "Folge 2 | Di., 18.8\\. um 20:15 Uhr | Mi., 5.8\\. ab 0:00 Uhr"
                 )
             }
-        }
+        },
+        now=datetime(2026, 8, 1, tzinfo=ZoneInfo("Europe/Vienna")),
     )
 
     assert schedule[1] == datetime(2026, 8, 3, tzinfo=ZoneInfo("Europe/Vienna"))

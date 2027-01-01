@@ -4,7 +4,7 @@ import hashlib
 import json
 import secrets
 import struct
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from typing import Any
 
 import cbor2
@@ -295,7 +295,7 @@ async def test_expired_challenge_is_rejected(db_session: AsyncSession, monkeypat
             select(AuthChallenge).where(AuthChallenge.challenge == options["challenge"])
         )
         assert challenge is not None
-        challenge.expires_at = datetime.now(UTC) - timedelta(seconds=1)
+        challenge.expires_at = datetime(2000, 1, 1, tzinfo=UTC)
         await db_session.commit()
 
         response = await client.post(
@@ -477,7 +477,7 @@ async def test_logout_and_expired_sessions_are_rejected(db_session: AsyncSession
         token = second.json()["token"]
         session_row = await db_session.scalar(select(UserSession))
         assert session_row is not None
-        session_row.expires_at = datetime.now(UTC) - timedelta(seconds=1)
+        session_row.expires_at = datetime(2000, 1, 1, tzinfo=UTC)
         await db_session.commit()
         assert (await client.get("/api/v1/me", headers=_auth(token))).status_code == 401
 
