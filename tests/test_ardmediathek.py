@@ -157,15 +157,19 @@ async def test_schedule_window_includes_recent_past_days() -> None:
             },
         )
 
+    fixed_now = datetime(2026, 9, 20, 12, 0, tzinfo=UTC)
     client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
     try:
         await ARDMediathekProvider(
-            client=client, schedule_days=2, schedule_lookback_days=5
+            client=client,
+            schedule_days=2,
+            schedule_lookback_days=5,
+            clock=lambda: fixed_now,
         ).fetch_series("demo")
     finally:
         await client.aclose()
 
-    today = datetime.now(UTC).date()
+    today = fixed_now.date()
     expected = [
         (today - timedelta(days=5) + timedelta(days=offset)).isoformat() for offset in range(7)
     ]

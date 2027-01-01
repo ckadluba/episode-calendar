@@ -218,21 +218,19 @@ async def test_series_and_episode_endpoints(db_session: AsyncSession, monkeypatc
     monkeypatch.setattr(
         "episode_calendar.api.routes.displayable_series_by_platform", lambda: {"joyn": None}
     )
+    fixed_now = datetime(2026, 9, 7, 12, 0, tzinfo=UTC)
+    monkeypatch.setattr(
+        "episode_calendar.api.routes._now", lambda tz=None: fixed_now.astimezone(tz or UTC)
+    )
     provider = Provider(slug="joyn", name="Joyn.at")
     series = Series(provider=provider, external_id="d-series", title="Demo")
     season = Season(series=series, external_id="c-season", number=1)
     episode = Episode(
         season=season, external_id="e-1", number=1, title="Pilot", duration_minutes=45
     )
-    # Anchor to the Monday of the current calendar week (Europe/Vienna, the API default)
-    # so the seeded releases (which span three days) stay inside the current week
-    # regardless of the weekday the suite runs on.
-    today = datetime.now(ZoneInfo("Europe/Vienna"))
-    release_at = (
-        (today - timedelta(days=today.weekday()))
-        .replace(hour=12, minute=0, second=0, microsecond=0)
-        .astimezone(UTC)
-    )
+    # Fixed Monday in Europe/Vienna so the seeded releases (which span three days)
+    # never depend on the wall clock.
+    release_at = datetime(2026, 9, 7, 12, 0, tzinfo=ZoneInfo("Europe/Vienna")).astimezone(UTC)
     episode.releases.append(
         EpisodeRelease(
             provider=provider,

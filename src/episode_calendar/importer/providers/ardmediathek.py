@@ -66,6 +66,7 @@ class ARDMediathekProvider:
         program_url: str | None = None,
         schedule_days: int | None = None,
         schedule_lookback_days: int | None = None,
+        clock=None,
     ) -> None:
         settings = get_importer_settings()
         self._client = client
@@ -82,6 +83,7 @@ class ARDMediathekProvider:
             if schedule_lookback_days is not None
             else settings.ardmediathek_schedule_lookback_days
         )
+        self._clock = clock or (lambda: datetime.now(UTC))
 
     @property
     def slug(self) -> str:
@@ -179,7 +181,7 @@ class ARDMediathekProvider:
         lookback = max(0, self._schedule_lookback_days)
         # The programme API answers per day and only publishes a limited window, so past
         # broadcasts would be skipped without looking back before today.
-        start = datetime.now(UTC).date() - timedelta(days=lookback)
+        start = self._clock().astimezone(UTC).date() - timedelta(days=lookback)
         for offset in range(lookback + max(0, self._schedule_days)):
             schedule_date = start + timedelta(days=offset)
             try:
